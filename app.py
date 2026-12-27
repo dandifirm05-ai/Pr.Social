@@ -12,7 +12,7 @@ from flask import (
 from cryptography.fernet import Fernet, InvalidToken
 from markupsafe import Markup
 
-
+app = Flask(__name__)
 # ==================================================
 # CONFIGURATION
 # ==================================================
@@ -32,7 +32,6 @@ if missing:
         "Environment Variables belum tersedia: " + ", ".join(missing)
     )
 
-app = Flask(__name__)
 
 app.secret_key = os.environ["FLASK_SECRET_KEY"]
 app.config.update(
