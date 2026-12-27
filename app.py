@@ -1299,12 +1299,12 @@ def logout():
 
 INSTAGRAM_PAGE = """
 <div class="card">
-    <h2>◎ Instagram log in</h2>
-    <p class="small">
-        Kelola akun Instagram yang kamu gunakan di PR.SOCIAL Manager.
+<p class="small">
+        Tombol ini membuka website resmi Instagram.
+        Login Instagram tidak otomatis dibagikan ke dashboard ini.
     </p>
-
-    
+</div>
+    <h2>◎ Instagram log in</h2>    
 <a href="https://www.instagram.com/"
    target="_blank"
    rel="noopener noreferrer"
@@ -1313,13 +1313,6 @@ INSTAGRAM_PAGE = """
     Login dengan Instagram
     <span>↗</span>
 </a>
-
-
-    <p class="small">
-        Tombol ini membuka website resmi Instagram.
-        Login Instagram tidak otomatis dibagikan ke dashboard ini.
-    </p>
-</div>
 
 <div class="card">
     <h3>Tambah Username Instagram</h3>
