@@ -1922,14 +1922,26 @@ def instagram():
             confirm_map=confirm_map
         )
 
-    except requests.RequestException:
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else 0
+        detail = ""
+        if error.response is not None:
+            try:
+                body = error.response.json()
+                detail = body.get("message") or body.get("error") or body.get("details") or ""
+            except ValueError:
+                detail = error.response.text[:140]
+        app.logger.error("Instagram lookup HTTP %s: %s", status, detail)
+        flash(f"Gagal membaca daftar akun Instagram (HTTP {status}{': ' + str(detail)[:120] if detail else ''}).")
+
+    except requests.RequestException as error:
 
         app.logger.exception(
             "Instagram account page database error."
         )
 
         flash(
-            "Gagal membaca daftar akun Instagram."
+            f"Gagal menghubungi Supabase untuk daftar akun Instagram ({type(error).__name__})."
         )
 
     except ValueError as error:
@@ -2038,6 +2050,18 @@ def instagram_add():
             sync_note = " (Belum tersinkron ke PR.SOCIAL)"
 
         flash("Username Instagram berhasil ditambahkan" + sync_note)
+
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else 0
+        detail = ""
+        if error.response is not None:
+            try:
+                body = error.response.json()
+                detail = body.get("message") or body.get("error") or ""
+            except ValueError:
+                detail = error.response.text[:120]
+        app.logger.error("Instagram save HTTP %s: %s", status, detail)
+        flash(f"Gagal menyimpan akun ke Supabase (HTTP {status}{': ' + str(detail)[:120] if detail else ''}).")
 
     except requests.RequestException:
 
