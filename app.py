@@ -1,3 +1,4 @@
+
 import os
 import hmac
 import secrets
@@ -6,13 +7,26 @@ from datetime import timedelta
 
 import requests
 from flask import (
-    Flask, request, redirect, session,
-    render_template_string, flash, url_for
+    Flask,
+    request,
+    redirect,
+    session,
+    render_template_string,
+    flash,
+    url_for,
+    get_flashed_messages
 )
 from cryptography.fernet import Fernet, InvalidToken
 from markupsafe import Markup
 
+
+# ==================================================
+# FLASK APPLICATION
+# ==================================================
+
 app = Flask(__name__)
+
+
 # ==================================================
 # CONFIGURATION
 # ==================================================
@@ -20,36 +34,43 @@ app = Flask(__name__)
 REQUIRED_ENV = [
     "FLASK_SECRET_KEY",
     "SUPABASE_URL",
-    "SUPABASE_ANON_KEY",
-    "TOKEN_ENCRYPTION_KEY",
-    "SUPABASE_PUBLISHABLE_KEY"
+    "TOKEN_ENCRYPTION_KEY"
 ]
 
-missing = [key for key in REQUIRED_ENV if not os.getenv(key)]
+missing = [
+    key for key in REQUIRED_ENV
+    if not os.getenv(key)
+]
 
 if missing:
     raise RuntimeError(
-        "Environment Variables belum tersedia: " + ", ".join(missing)
+        "Environment Variables belum tersedia: "
+        + ", ".join(missing)
     )
 
-
-app.secret_key = os.environ["FLASK_SECRET_KEY"]
-app.config.update(
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SECURE=True,
-    SESSION_COOKIE_SAMESITE="Lax",
-    PERMANENT_SESSION_LIFETIME=timedelta(days=7)
-)
-
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
+
 SUPABASE_ANON_KEY = (
     os.environ.get("SUPABASE_ANON_KEY")
     or os.environ.get("SUPABASE_PUBLISHABLE_KEY")
 )
 
 if not SUPABASE_ANON_KEY:
-    raise RuntimeError("SUPABASE_ANON_KEY atau SUPABASE_PUBLISHABLE_KEY belum tersedia.")
+    raise RuntimeError(
+        "SUPABASE_ANON_KEY atau "
+        "SUPABASE_PUBLISHABLE_KEY belum tersedia."
+    )
+
 TOKEN_ENCRYPTION_KEY = os.environ["TOKEN_ENCRYPTION_KEY"]
+
+app.secret_key = os.environ["FLASK_SECRET_KEY"]
+
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(days=7)
+)
 
 API_BASE = "https://api.pr.social/api/v1"
 
@@ -65,11 +86,15 @@ def encryption_box():
 
 
 def encrypt_token(token):
-    return encryption_box().encrypt(token.encode()).decode()
+    return encryption_box().encrypt(
+        token.encode()
+    ).decode()
 
 
 def decrypt_token(token):
-    return encryption_box().decrypt(token.encode()).decode()
+    return encryption_box().decrypt(
+        token.encode()
+    ).decode()
 
 
 # ==================================================
@@ -82,69 +107,135 @@ BASE = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+
 <title>PR.SOCIAL Manager</title>
 
 <style>
 *{box-sizing:border-box}
+
 body{
-margin:0;background:#0b1120;color:#e5e7eb;
-font-family:Arial,sans-serif
+    margin:0;
+    background:#0b1120;
+    color:#e5e7eb;
+    font-family:Arial,sans-serif;
 }
+
 header{
-padding:20px;background:#111c30;
-border-bottom:1px solid #263449
+    padding:20px;
+    background:#111c30;
+    border-bottom:1px solid #263449;
 }
-header h2{margin:0;color:#60a5fa}
-main{max-width:950px;margin:25px auto;padding:16px}
+
+header h2{
+    margin:0;
+    color:#60a5fa;
+}
+
+main{
+    max-width:950px;
+    margin:25px auto;
+    padding:16px;
+}
+
 .card{
-background:#142033;padding:20px;border-radius:14px;
-margin-bottom:18px;border:1px solid #29384e
+    background:#142033;
+    padding:20px;
+    border-radius:14px;
+    margin-bottom:18px;
+    border:1px solid #29384e;
 }
+
 input,button{
-width:100%;padding:13px;margin:7px 0;
-border-radius:8px;border:1px solid #394b64;
-font-size:15px
+    width:100%;
+    padding:13px;
+    margin:7px 0;
+    border-radius:8px;
+    border:1px solid #394b64;
+    font-size:15px;
 }
-input{background:#0b1120;color:white}
+
+input{
+    background:#0b1120;
+    color:white;
+}
+
 button{
-background:#2563eb;color:white;border:0;
-font-weight:bold;cursor:pointer
+    background:#2563eb;
+    color:white;
+    border:0;
+    font-weight:bold;
+    cursor:pointer;
 }
-button:hover{background:#1d4ed8}
-a{color:#60a5fa}
-table{width:100%;border-collapse:collapse}
+
+button:hover{
+    background:#1d4ed8;
+}
+
+a{
+    color:#60a5fa;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+}
+
 th,td{
-text-align:left;padding:11px;
-border-bottom:1px solid #334155
+    text-align:left;
+    padding:11px;
+    border-bottom:1px solid #334155;
 }
-.small{color:#94a3b8;font-size:13px}
-.success{color:#4ade80}
-.error{color:#f87171}
-.nav a{margin-right:15px}
+
+.small{
+    color:#94a3b8;
+    font-size:13px;
+}
+
+.success{
+    color:#4ade80;
+}
+
+.error{
+    color:#f87171;
+}
+
+.nav a{
+    margin-right:15px;
+}
+
 .alert{
-padding:12px;background:#263449;
-border-radius:8px;margin:10px 0
+    padding:12px;
+    background:#263449;
+    border-radius:8px;
+    margin:10px 0;
 }
-.table-wrap{overflow-x:auto}
+
+.table-wrap{
+    overflow-x:auto;
+}
+
 @media(max-width:600px){
-table{font-size:12px}
-th,td{padding:7px}
+    table{font-size:12px}
+    th,td{padding:7px}
 }
 </style>
 </head>
 
 <body>
+
 <header>
-<h2>PR.SOCIAL Manager</h2>
-<p class="small">Dashboard pemantauan layanan</p>
+    <h2>PR.SOCIAL Manager</h2>
+    <p class="small">Dashboard pemantauan layanan</p>
 </header>
 
 <main>
+
 {% for message in messages %}
 <div class="alert">{{ message }}</div>
 {% endfor %}
 
 {{ body }}
+
 </main>
 </body>
 </html>
@@ -152,6 +243,7 @@ th,td{padding:7px}
 
 
 def page(template, **context):
+
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_urlsafe(32)
 
@@ -164,31 +256,42 @@ def page(template, **context):
     return render_template_string(
         BASE,
         body=Markup(body),
-        messages=list(session.pop("_flashes", []))
+        messages=get_flashed_messages()
     )
 
 
 # ==================================================
-# CSRF
+# CSRF PROTECTION
 # ==================================================
 
 @app.before_request
 def protect_posts():
+
     if request.method == "POST":
-        submitted = request.form.get("csrf_token", "")
-        expected = session.get("csrf_token", "")
+
+        submitted = request.form.get(
+            "csrf_token", ""
+        )
+
+        expected = session.get(
+            "csrf_token", ""
+        )
 
         if not expected or not hmac.compare_digest(
             submitted, expected
         ):
-            return "Permintaan tidak valid. Muat ulang halaman.", 400
+            return (
+                "Permintaan tidak valid. Muat ulang halaman.",
+                400
+            )
 
 
 # ==================================================
-# SUPABASE
+# SUPABASE HEADERS
 # ==================================================
 
 def supabase_headers(user_token=None):
+
     return {
         "apikey": SUPABASE_ANON_KEY,
         "Authorization": "Bearer " + (
@@ -199,7 +302,12 @@ def supabase_headers(user_token=None):
     }
 
 
+# ==================================================
+# SUPABASE AUTH
+# ==================================================
+
 def auth_request(endpoint, payload):
+
     return requests.post(
         f"{SUPABASE_URL}/auth/v1/{endpoint}",
         headers=supabase_headers(),
@@ -209,6 +317,7 @@ def auth_request(endpoint, payload):
 
 
 def refresh_session():
+
     refresh_token = session.get("refresh_token")
 
     if not refresh_token:
@@ -216,7 +325,9 @@ def refresh_session():
 
     response = auth_request(
         "token?grant_type=refresh_token",
-        {"refresh_token": refresh_token}
+        {
+            "refresh_token": refresh_token
+        }
     )
 
     if not response.ok:
@@ -237,11 +348,18 @@ def refresh_session():
     return session["access_token"]
 
 
+# ==================================================
+# SUPABASE DATABASE
+# ==================================================
+
 def db_request(method, table, user_token=None, **kwargs):
+
     token = user_token or session.get("access_token")
 
     if not token:
-        raise RuntimeError("Sesi login tidak tersedia.")
+        raise RuntimeError(
+            "Sesi login tidak tersedia."
+        )
 
     response = requests.request(
         method,
@@ -251,11 +369,15 @@ def db_request(method, table, user_token=None, **kwargs):
         **kwargs
     )
 
-    # Perbarui sesi jika access token kedaluwarsa.
-    if response.status_code == 401 and session.get("refresh_token"):
+    if (
+        response.status_code == 401
+        and session.get("refresh_token")
+    ):
+
         new_token = refresh_session()
 
         if new_token:
+
             response = requests.request(
                 method,
                 f"{SUPABASE_URL}/rest/v1/{table}",
@@ -271,7 +393,12 @@ def current_user():
     return session.get("user")
 
 
+# ==================================================
+# PR.SOCIAL TOKEN STORAGE
+# ==================================================
+
 def get_pr_token():
+
     user = current_user()
 
     if not user:
@@ -287,7 +414,13 @@ def get_pr_token():
         }
     )
 
-    response.raise_for_status()
+    if not response.ok:
+        app.logger.error(
+            "Supabase token lookup failed: HTTP %s | %s",
+            response.status_code,
+            response.text[:1000]
+        )
+        response.raise_for_status()
 
     rows = response.json()
 
@@ -295,10 +428,14 @@ def get_pr_token():
         return None
 
     try:
-        return decrypt_token(rows[0]["api_token_encrypted"])
+        return decrypt_token(
+            rows[0]["api_token_encrypted"]
+        )
 
     except (InvalidToken, ValueError, KeyError):
-        app.logger.error("Stored token decryption failed.")
+        app.logger.exception(
+            "Stored token decryption failed."
+        )
         return None
 
 
@@ -308,12 +445,16 @@ def get_pr_token():
 
 def get_services(token):
 
-    if not token or not token.startswith("prsa_"):
-        raise ValueError("Format token PR.SOCIAL tidak valid.")
+    if not token:
+        raise ValueError(
+            "Token PR.SOCIAL belum diisi."
+        )
 
     response = requests.get(
         f"{API_BASE}/services",
-        params={"api_token": token},
+        params={
+            "api_token": token
+        },
         timeout=30
     )
 
@@ -321,27 +462,37 @@ def get_services(token):
 
     try:
         data = response.json()
+
     except ValueError:
-        raise ValueError("Respons API bukan JSON.")
-
-    # PR.SOCIAL dapat mengirim error dengan HTTP 200.
-    if isinstance(data, dict) and data.get("error"):
-        error_code = data["error"]
-
-        error_messages = {
-            "api_token_invalid": "Token PR.SOCIAL tidak valid atau dinonaktifkan.",
-            "service_unavailable": "API PR.SOCIAL sedang dalam pemeliharaan.",
-            "flood": "Batas permintaan API tercapai. Coba lagi nanti."
-        }
-
-        message = error_messages.get(
-            error_code,
-            "PR.SOCIAL mengembalikan error: " + str(error_code)
+        raise ValueError(
+            "Respons API PR.SOCIAL bukan JSON."
         )
 
-        raise ValueError(message)
+    if isinstance(data, dict) and data.get("error"):
+
+        error_code = str(data["error"])
+
+        error_messages = {
+            "api_token_invalid":
+                "Token PR.SOCIAL tidak valid atau dinonaktifkan.",
+
+            "service_unavailable":
+                "API PR.SOCIAL sedang dalam pemeliharaan.",
+
+            "flood":
+                "Batas permintaan API tercapai. Coba lagi nanti."
+        }
+
+        raise ValueError(
+            error_messages.get(
+                error_code,
+                "PR.SOCIAL mengembalikan error: "
+                + error_code
+            )
+        )
 
     if isinstance(data, dict):
+
         services = data.get("services")
 
         if isinstance(services, list):
@@ -350,38 +501,56 @@ def get_services(token):
     if isinstance(data, list):
         return data
 
-    raise ValueError("Format daftar layanan tidak sesuai.")
+    raise ValueError(
+        "Format daftar layanan tidak sesuai."
+    )
 
 
 # ==================================================
-# LOGIN
+# LOGIN PAGE
 # ==================================================
 
 LOGIN_PAGE = """
 <div class="card">
+
 <h2>Masuk</h2>
 
 <form method="POST">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-<input name="email" type="email"
-placeholder="Email" required>
+<input type="hidden"
+name="csrf_token"
+value="{{ csrf_token }}">
 
-<input name="password" type="password"
-placeholder="Password" required>
+<input
+name="email"
+type="email"
+placeholder="Email"
+required>
+
+<input
+name="password"
+type="password"
+placeholder="Password"
+required>
 
 <button type="submit">Login</button>
+
 </form>
 
-<p>Belum punya akun?
-<a href="{{ url_for('register') }}">Daftar di sini</a>
+<p>
+Belum punya akun?
+<a href="{{ url_for('register') }}">
+Daftar di sini
+</a>
 </p>
+
 </div>
 """
 
 
 @app.route("/")
 def home():
+
     if current_user():
         return redirect(url_for("dashboard"))
 
@@ -392,27 +561,51 @@ def home():
 def login():
 
     if request.method == "POST":
+
         try:
+
             response = auth_request(
                 "token?grant_type=password",
                 {
-                    "email": request.form.get("email", "").strip(),
-                    "password": request.form.get("password", "")
+                    "email": request.form.get(
+                        "email", ""
+                    ).strip(),
+
+                    "password": request.form.get(
+                        "password", ""
+                    )
                 }
             )
 
             if not response.ok:
-                flash("Login gagal. Periksa email dan password.")
+
+                app.logger.warning(
+                    "Login rejected: HTTP %s",
+                    response.status_code
+                )
+
+                flash(
+                    "Login gagal. Periksa email dan password."
+                )
+
                 return redirect(url_for("login"))
 
             data = response.json()
 
-            if not data.get("user") or not data.get("access_token"):
-                flash("Data login Supabase tidak lengkap.")
+            if (
+                not data.get("user")
+                or not data.get("access_token")
+            ):
+
+                flash(
+                    "Data login Supabase tidak lengkap."
+                )
+
                 return redirect(url_for("login"))
 
             session.clear()
             session.permanent = True
+
             session["user"] = data["user"]
             session["access_token"] = data["access_token"]
             session["refresh_token"] = data.get("refresh_token")
@@ -420,41 +613,65 @@ def login():
             return redirect(url_for("dashboard"))
 
         except requests.RequestException:
-            app.logger.exception("Login connection failed.")
-            flash("Tidak dapat menghubungi server login.")
+
+            app.logger.exception(
+                "Login connection failed."
+            )
+
+            flash(
+                "Tidak dapat menghubungi server login."
+            )
+
             return redirect(url_for("login"))
 
         except ValueError:
-            flash("Respons login tidak dapat diproses.")
+
+            flash(
+                "Respons login tidak dapat diproses."
+            )
+
             return redirect(url_for("login"))
 
     return page(LOGIN_PAGE)
 
 
 # ==================================================
-# REGISTER
+# REGISTER PAGE
 # ==================================================
 
 REGISTER_PAGE = """
 <div class="card">
+
 <h2>Buat Akun</h2>
 
 <form method="POST">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-<input name="email" type="email"
-placeholder="Email" required>
+<input type="hidden"
+name="csrf_token"
+value="{{ csrf_token }}">
 
-<input name="password" type="password"
+<input
+name="email"
+type="email"
+placeholder="Email"
+required>
+
+<input
+name="password"
+type="password"
 placeholder="Password minimal 6 karakter"
-minlength="6" required>
+minlength="6"
+required>
 
 <button type="submit">Daftar</button>
+
 </form>
 
-<p>Sudah punya akun?
+<p>
+Sudah punya akun?
 <a href="{{ url_for('login') }}">Login</a>
 </p>
+
 </div>
 """
 
@@ -463,40 +680,75 @@ minlength="6" required>
 def register():
 
     if request.method == "POST":
+
         try:
+
             response = auth_request(
                 "signup",
                 {
-                    "email": request.form.get("email", "").strip(),
-                    "password": request.form.get("password", "")
+                    "email": request.form.get(
+                        "email", ""
+                    ).strip(),
+
+                    "password": request.form.get(
+                        "password", ""
+                    )
                 }
             )
 
             if not response.ok:
-                flash("Pendaftaran gagal. Periksa email atau coba lagi.")
+
+                app.logger.warning(
+                    "Registration rejected: HTTP %s",
+                    response.status_code
+                )
+
+                flash(
+                    "Pendaftaran gagal. Periksa email atau coba lagi."
+                )
+
                 return redirect(url_for("register"))
 
             data = response.json()
 
-            if data.get("access_token") and data.get("user"):
+            if (
+                data.get("access_token")
+                and data.get("user")
+            ):
+
                 session.clear()
                 session.permanent = True
+
                 session["user"] = data["user"]
                 session["access_token"] = data["access_token"]
                 session["refresh_token"] = data.get("refresh_token")
 
                 return redirect(url_for("dashboard"))
 
-            flash("Pendaftaran berhasil. Periksa email untuk konfirmasi.")
+            flash(
+                "Pendaftaran berhasil. Periksa email untuk konfirmasi."
+            )
+
             return redirect(url_for("login"))
 
         except requests.RequestException:
-            app.logger.exception("Registration connection failed.")
-            flash("Tidak dapat menghubungi server pendaftaran.")
+
+            app.logger.exception(
+                "Registration connection failed."
+            )
+
+            flash(
+                "Tidak dapat menghubungi server pendaftaran."
+            )
+
             return redirect(url_for("register"))
 
         except ValueError:
-            flash("Respons pendaftaran tidak dapat diproses.")
+
+            flash(
+                "Respons pendaftaran tidak dapat diproses."
+            )
+
             return redirect(url_for("register"))
 
     return page(REGISTER_PAGE)
@@ -508,38 +760,65 @@ def register():
 
 DASHBOARD_PAGE = """
 <div class="card">
+
 <h2>Halo, {{ email }}</h2>
-<p class="small">Dashboard akun PR.SOCIAL kamu.</p>
+
+<p class="small">
+Dashboard akun PR.SOCIAL kamu.
+</p>
 
 <div class="nav">
 <a href="{{ url_for('dashboard') }}">Dashboard</a>
 <a href="{{ url_for('connect') }}">Hubungkan API</a>
 <a href="{{ url_for('logout') }}">Keluar</a>
 </div>
+
 </div>
 
 <div class="card">
+
 <h3>Koneksi PR.SOCIAL</h3>
 
 {% if connected %}
-<p class="success">● Token berhasil tersimpan</p>
-<p><a href="{{ url_for('services') }}">
+
+<p class="success">
+● Token berhasil tersimpan
+</p>
+
+<p>
+<a href="{{ url_for('services') }}">
 Lihat layanan dan reward USD
-</a></p>
+</a>
+</p>
+
 {% else %}
-<p>Belum ada token PR.SOCIAL yang tersimpan.</p>
-<p><a href="{{ url_for('connect') }}">
+
+<p>
+Belum ada token PR.SOCIAL yang tersimpan.
+</p>
+
+<p>
+<a href="{{ url_for('connect') }}">
 Hubungkan token sekarang
-</a></p>
+</a>
+</p>
+
 {% endif %}
+
 </div>
 
 <div class="card">
+
 <h3>Status aktivitas</h3>
-<p>Riwayat aktivitas belum tersedia karena belum ada data hasil yang tercatat.</p>
+
+<p>
+Riwayat aktivitas belum tersedia karena belum ada data hasil yang tercatat.
+</p>
+
 <p class="small">
 Dashboard tidak membuat angka keberhasilan atau reward palsu.
 </p>
+
 </div>
 """
 
@@ -551,10 +830,19 @@ def dashboard():
         return redirect(url_for("login"))
 
     try:
+
         connected = get_pr_token() is not None
 
     except requests.RequestException:
-        app.logger.exception("Dashboard connection check failed.")
+
+        app.logger.exception(
+            "Dashboard connection check failed."
+        )
+
+        connected = False
+
+    except RuntimeError:
+
         connected = False
 
     return page(
@@ -565,11 +853,12 @@ def dashboard():
 
 
 # ==================================================
-# CONNECT TOKEN
+# CONNECT TOKEN PAGE
 # ==================================================
 
 CONNECT_PAGE = """
 <div class="card">
+
 <h2>Hubungkan PR.SOCIAL</h2>
 
 <p class="small">
@@ -577,17 +866,29 @@ Token disimpan dalam bentuk terenkripsi.
 </p>
 
 <form method="POST">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-<input name="api_token" type="password"
-placeholder="Masukkan API Token PR.SOCIAL" required>
+<input type="hidden"
+name="csrf_token"
+value="{{ csrf_token }}">
 
-<button type="submit">Simpan dan Periksa</button>
+<input
+name="api_token"
+type="password"
+placeholder="Masukkan API Token PR.SOCIAL"
+required>
+
+<button type="submit">
+Simpan dan Periksa
+</button>
+
 </form>
 
-<p><a href="{{ url_for('dashboard') }}">
+<p>
+<a href="{{ url_for('dashboard') }}">
 Kembali ke dashboard
-</a></p>
+</a>
+</p>
+
 </div>
 """
 
@@ -600,53 +901,85 @@ def connect():
 
     if request.method == "POST":
 
-        token = request.form.get("api_token", "").strip()
+        token = request.form.get(
+            "api_token", ""
+        ).strip()
 
         if not token:
+
             flash("Token belum diisi.")
+
             return redirect(url_for("connect"))
 
-        # Periksa token ke API PR.SOCIAL.
+        # Periksa token ke PR.SOCIAL
         try:
+
             get_services(token)
 
         except ValueError as error:
+
             flash(str(error))
+
             return redirect(url_for("connect"))
 
         except requests.Timeout:
+
             flash("Koneksi PR.SOCIAL timeout.")
+
             return redirect(url_for("connect"))
 
         except requests.ConnectionError:
-            flash("Server tidak dapat terhubung ke PR.SOCIAL.")
+
+            flash(
+                "Server tidak dapat terhubung ke PR.SOCIAL."
+            )
+
             return redirect(url_for("connect"))
 
         except requests.HTTPError as error:
+
             status = (
                 error.response.status_code
-                if error.response is not None else 0
+                if error.response is not None
+                else 0
             )
 
-            flash(f"PR.SOCIAL mengembalikan HTTP {status}.")
+            flash(
+                f"PR.SOCIAL mengembalikan HTTP {status}."
+            )
+
             return redirect(url_for("connect"))
 
         except requests.RequestException:
-            app.logger.exception("PR.SOCIAL request failed.")
-            flash("Gangguan koneksi API PR.SOCIAL.")
+
+            app.logger.exception(
+                "PR.SOCIAL request failed."
+            )
+
+            flash(
+                "Gangguan koneksi API PR.SOCIAL."
+            )
+
             return redirect(url_for("connect"))
 
-        # Enkripsi token.
+        # Enkripsi token
         try:
+
             encrypted = encrypt_token(token)
 
         except Exception:
-            app.logger.exception("Token encryption failed.")
+
+            app.logger.exception(
+                "Token encryption failed."
+            )
+
             flash("Gagal mengenkripsi token.")
+
             return redirect(url_for("connect"))
 
-        # Simpan token ke Supabase.
+        # Simpan token ke Supabase
         try:
+
             user_id = current_user()["id"]
 
             existing = db_request(
@@ -660,20 +993,37 @@ def connect():
             )
 
             if not existing.ok:
-    app.logger.error(
-        "Supabase lookup failed: HTTP %s | Response: %s",
-        existing.status_code,
-        existing.text[:1000]
-    )
-    flash(
-        f"Gagal membaca koneksi Supabase "
-        f"(HTTP {existing.status_code}). Periksa Vercel Logs."
-    )
-    return redirect(url_for("connect"))
+
+                app.logger.error(
+                    "Supabase lookup failed: HTTP %s | Response: %s",
+                    existing.status_code,
+                    existing.text[:1000]
+                )
+
+                flash(
+                    f"Gagal membaca koneksi Supabase "
+                    f"(HTTP {existing.status_code}). "
+                    "Periksa Vercel Logs."
+                )
+
+                return redirect(url_for("connect"))
 
             rows = existing.json()
 
+            if not isinstance(rows, list):
+
+                app.logger.error(
+                    "Unexpected Supabase lookup response."
+                )
+
+                flash(
+                    "Format respons Supabase tidak sesuai."
+                )
+
+                return redirect(url_for("connect"))
+
             if rows:
+
                 saved = db_request(
                     "PATCH",
                     "pr_social_connections",
@@ -686,6 +1036,7 @@ def connect():
                 )
 
             else:
+
                 saved = db_request(
                     "POST",
                     "pr_social_connections",
@@ -696,34 +1047,50 @@ def connect():
                 )
 
             if not saved.ok:
+
                 app.logger.error(
-                    "Supabase save failed: HTTP %s",
-                    saved.status_code
+                    "Supabase save failed: HTTP %s | Response: %s",
+                    saved.status_code,
+                    saved.text[:1000]
                 )
 
                 flash(
-                    "Gagal menyimpan token ke Supabase. "
-                    "Periksa tabel, kolom, dan kebijakan RLS."
+                    f"Gagal menyimpan token ke Supabase "
+                    f"(HTTP {saved.status_code})."
                 )
 
                 return redirect(url_for("connect"))
 
-            flash("Token berhasil diperiksa dan disimpan!")
+            flash(
+                "Token berhasil diperiksa dan disimpan!"
+            )
+
             return redirect(url_for("dashboard"))
 
         except requests.Timeout:
+
             flash("Koneksi Supabase timeout.")
 
         except requests.RequestException:
-            app.logger.exception("Supabase save connection failed.")
-            flash("Server gagal berkomunikasi dengan Supabase.")
+
+            app.logger.exception(
+                "Supabase save connection failed."
+            )
+
+            flash(
+                "Server gagal berkomunikasi dengan Supabase."
+            )
 
         except Exception as error:
-            app.logger.error(
+
+            app.logger.exception(
                 "Token storage failed: %s",
                 type(error).__name__
             )
-            flash("Terjadi kesalahan saat menyimpan token.")
+
+            flash(
+                "Terjadi kesalahan saat menyimpan token."
+            )
 
         return redirect(url_for("connect"))
 
@@ -731,27 +1098,34 @@ def connect():
 
 
 # ==================================================
-# SERVICES
+# SERVICES PAGE
 # ==================================================
 
 SERVICES_PAGE = """
 <div class="card">
+
 <h2>Layanan PR.SOCIAL</h2>
 
 <p class="small">
 Reward ditampilkan dalam USD sesuai data API.
 </p>
 
-<p><a href="{{ url_for('dashboard') }}">
+<p>
+<a href="{{ url_for('dashboard') }}">
 Kembali ke dashboard
-</a></p>
+</a>
+</p>
+
 </div>
 
 <div class="card">
+
 <div class="table-wrap">
 
 {% if services %}
+
 <table>
+
 <thead>
 <tr>
 <th>ID</th>
@@ -763,28 +1137,58 @@ Kembali ke dashboard
 </thead>
 
 <tbody>
+
 {% for item in services %}
+
 <tr>
-<td>{{ item.get('service_id', '-') }}</td>
-<td>{{ item.get('name', '-') }}</td>
-<td>{{ item.get('platform', '-') }}</td>
+
 <td>
-{% if item.get('reward') is not none %}
-${{ item.get('reward') }}
-{% elif item.get('rate_per_1000') is not none %}
-${{ item.get('rate_per_1000') }} / 1000
-{% else %}
--
-{% endif %}
+{{ item.get('service_id', '-') }}
 </td>
-<td>{{ item.get('available', '-') }}</td>
+
+<td>
+{{ item.get('name', '-') }}
+</td>
+
+<td>
+{{ item.get('platform', '-') }}
+</td>
+
+<td>
+
+{% if item.get('reward') is not none %}
+
+${{ item.get('reward') }}
+
+{% elif item.get('rate_per_1000') is not none %}
+
+${{ item.get('rate_per_1000') }} / 1000
+
+{% else %}
+
+-
+
+{% endif %}
+
+</td>
+
+<td>
+{{ item.get('available', '-') }}
+</td>
+
 </tr>
+
 {% endfor %}
+
 </tbody>
 </table>
 
 {% else %}
-<p>Belum ada layanan yang dikembalikan API.</p>
+
+<p>
+Belum ada layanan yang dikembalikan API.
+</p>
+
 {% endif %}
 
 </div>
@@ -799,10 +1203,15 @@ def services():
         return redirect(url_for("login"))
 
     try:
+
         token = get_pr_token()
 
         if not token:
-            flash("Hubungkan token PR.SOCIAL terlebih dahulu.")
+
+            flash(
+                "Hubungkan token PR.SOCIAL terlebih dahulu."
+            )
+
             return redirect(url_for("connect"))
 
         service_list = get_services(token)
@@ -813,17 +1222,34 @@ def services():
         )
 
     except requests.Timeout:
+
         flash("Koneksi PR.SOCIAL timeout.")
 
     except requests.HTTPError:
-        flash("PR.SOCIAL menolak permintaan daftar layanan.")
+
+        flash(
+            "PR.SOCIAL menolak permintaan daftar layanan."
+        )
 
     except requests.RequestException:
-        app.logger.exception("Services request failed.")
-        flash("Gagal menghubungi server PR.SOCIAL.")
+
+        app.logger.exception(
+            "Services request failed."
+        )
+
+        flash(
+            "Gagal menghubungi server PR.SOCIAL."
+        )
 
     except ValueError as error:
+
         flash(str(error))
+
+    except RuntimeError:
+
+        flash(
+            "Sesi login tidak tersedia. Silakan login kembali."
+        )
 
     return redirect(url_for("dashboard"))
 
@@ -836,30 +1262,42 @@ def services():
 def logout():
 
     if request.method == "GET":
+
         return page("""
         <div class="card">
+
         <h3>Keluar dari akun?</h3>
 
         <form method="POST">
-        <input type="hidden" name="csrf_token"
+
+        <input type="hidden"
+        name="csrf_token"
         value="{{ csrf_token }}">
 
-        <button type="submit">Ya, keluar</button>
+        <button type="submit">
+        Ya, keluar
+        </button>
+
         </form>
 
-        <a href="{{ url_for('dashboard') }}">Batal</a>
+        <a href="{{ url_for('dashboard') }}">
+        Batal
+        </a>
+
         </div>
         """)
 
     session.clear()
+
     return redirect(url_for("login"))
 
 
 # ==================================================
-# APPLICATION
+# APPLICATION ENTRY POINT
 # ==================================================
 
 if __name__ == "__main__":
+
     app.run(
         host="0.0.0.0",
         port=int(os.environ.get("PORT", 5000))
