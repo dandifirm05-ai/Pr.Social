@@ -1,3 +1,4 @@
+
 import os
 import threading
 from datetime import datetime, timezone
@@ -24,14 +25,21 @@ TASK_SERVICES = {
     }
 }
 
+# Catatan sementara selama proses aplikasi berjalan.
+# Penyimpanan permanen memerlukan database eksternal.
 activity_log = []
-log_lock = threading.Lock()
+review_queue = []
+lock = threading.Lock()
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
 
 
 def log_activity(message):
-    with log_lock:
+    with lock:
         activity_log.insert(0, {
-            "time": datetime.now(timezone.utc).isoformat(),
+            "time": now(),
             "message": message
         })
         del activity_log[100:]
@@ -41,22 +49,67 @@ def api_get(endpoint, params=None):
     if not TOKEN:
         return {"error": "PR_SOCIAL_TOKEN belum diatur"}
 
-    request_params = {"api_token": TOKEN}
+    query = {"api_token": TOKEN}
     if params:
-        request_params.update(params)
+        query.update(params)
 
     try:
         response = requests.get(
             f"{API_BASE}/{endpoint}",
-            params=request_params,
+            params=query,
             timeout=API_TIMEOUT
         )
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+
+        if not isinstance(data, dict):
+            return {"error": "Format respons API tidak sesuai"}
+
+        return data
+
+    except requests.Timeout:
+        return {"error": "Koneksi API timeout"}
+    except requests.HTTPError as error:
+        return {
+            "error": f"API HTTP error: {error.response.status_code}"
+        }
     except requests.RequestException as error:
-        return {"error": str(error)}
+        return {"error": f"Koneksi API gagal: {str(error)}"}
     except ValueError:
         return {"error": "Respons API bukan JSON valid"}
+
+
+def get_dashboard_data():
+    accounts_result = api_get("accounts", {
+        "platform": "instagram",
+        "status": "active",
+        "page": 1,
+        "limit": 100
+    })
+
+    services_result = api_get("services")
+
+    errors = []
+
+    if "error" in accounts_result:
+        errors.append("Akun: " + accounts_result["error"])
+
+    if "error" in services_result:
+        errors.append("Layanan: " + services_result["error"])
+
+    accounts = accounts_result.get("accounts", [])
+    services = services_result.get("services", [])
+
+    return {
+        "accounts": accounts if isinstance(accounts, list) else [],
+        "services": services if isinstance(services, list) else [],
+        "account_total": accounts_result.get(
+            "total", len(accounts)
+        ),
+        "service_total": len(services),
+        "errors": errors,
+        "updated_at": now()
+    }
 
 
 HTML = """
@@ -65,43 +118,53 @@ HTML = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PR.SOCIAL Manager</title>
+<title>PR.SOCIAL Manager V2</title>
 <style>
 * { box-sizing: border-box; }
+
 body {
     margin: 0;
-    padding: 20px;
+    padding: 18px;
     font-family: Arial, sans-serif;
     background: #10131c;
-    color: white;
+    color: #f5f6fa;
 }
-h1 { color: #8b9cff; }
+
+h1 { color: #91a0ff; margin-bottom: 5px; }
+h2 { font-size: 19px; }
+p { line-height: 1.5; }
+
+.small {
+    color: #aab2c5;
+    font-size: 13px;
+}
+
 .card {
     background: #1c2230;
     border: 1px solid #30394b;
-    padding: 18px;
-    border-radius: 12px;
-    margin-bottom: 16px;
+    padding: 17px;
+    border-radius: 13px;
+    margin: 15px 0;
 }
+
 .stats {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
+    gap: 10px;
 }
+
 .stat {
-    background: #252d40;
-    padding: 15px;
+    background: #252e40;
     border-radius: 10px;
+    padding: 14px;
 }
+
 .number {
-    font-size: 28px;
+    font-size: 27px;
     font-weight: bold;
+    margin-top: 7px;
 }
-.small { color: #aab2c5; font-size: 13px; }
-.item {
-    padding: 12px 0;
-    border-bottom: 1px solid #343b4c;
-}
+
 button {
     background: #6678ff;
     color: white;
@@ -109,23 +172,59 @@ button {
     padding: 12px 15px;
     border-radius: 8px;
     cursor: pointer;
-    margin: 4px 0;
+    margin: 5px 3px 5px 0;
 }
-button.secondary { background: #3c465d; }
-button:disabled { opacity: .5; }
-.status { color: #aab2c5; margin-top: 10px; }
+
+button.secondary { background: #46516a; }
+
+input, textarea {
+    width: 100%;
+    padding: 12px;
+    margin: 7px 0;
+    border-radius: 8px;
+    border: 1px solid #46516a;
+    background: #111827;
+    color: white;
+}
+
+.item {
+    padding: 12px 0;
+    border-bottom: 1px solid #343b4c;
+    overflow-wrap: anywhere;
+}
+
+.status {
+    padding: 10px;
+    border-radius: 8px;
+    background: #252e40;
+    margin-top: 10px;
+    overflow-wrap: anywhere;
+}
+
+.tag {
+    display: inline-block;
+    background: #303b59;
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+}
+
+.error { color: #ff9a9a; }
+.good { color: #8ee6b0; }
+
 @media (max-width: 450px) {
     body { padding: 12px; }
 }
 </style>
 </head>
+
 <body>
 
 <h1>PR.SOCIAL Manager</h1>
-<p class="small">Instagram Account & Services Dashboard</p>
+<p class="small">Dashboard V2 · Account & Service Monitor</p>
 
 <div class="card">
-    <h3>Ringkasan</h3>
+    <h2>Ringkasan Sistem</h2>
     <div class="stats">
         <div class="stat">
             <div class="small">Akun aktif</div>
@@ -135,53 +234,89 @@ button:disabled { opacity: .5; }
             <div class="small">Layanan terbuka</div>
             <div class="number" id="service-count">-</div>
         </div>
+        <div class="stat">
+            <div class="small">Antrean review</div>
+            <div class="number" id="review-count">-</div>
+        </div>
+        <div class="stat">
+            <div class="small">Status API</div>
+            <div class="number" id="api-status">-</div>
+        </div>
     </div>
-    <p class="small">Kapasitas dashboard: 50 akun</p>
+    <p class="small" id="updated">Belum diperbarui</p>
+    <button onclick="refreshAll()">Refresh Dashboard</button>
 </div>
 
 <div class="card">
-    <h3>Akun Instagram</h3>
-    <div id="accounts">Memuat...</div>
+    <h2>Akun Instagram</h2>
+    <div id="accounts">Memuat akun...</div>
 </div>
 
 <div class="card">
-    <h3>Layanan PR.SOCIAL</h3>
-    <div id="services">Memuat...</div>
+    <h2>Layanan PR.SOCIAL</h2>
+    <div id="services">Memuat layanan...</div>
 </div>
 
 <div class="card">
-    <h3>Task Manager</h3>
+    <h2>Task Manager</h2>
     <p class="small">
-        Pemeriksaan konfigurasi saja. Belum ada order yang dialokasikan.
+        Pemeriksaan dan pencatatan review saja.
+        Tidak mengambil atau menjalankan order.
     </p>
 
     <div class="item">
         <b>Follow</b>
-        <p class="small">Service ID: 1 | Permintaan: 200</p>
-        <button onclick="previewTask('follow')">
-            Periksa Follow
-        </button>
+        <p class="small">Service ID: 1 · Batas konfigurasi: 200</p>
+        <button onclick="checkTask('follow')">Periksa Follow</button>
     </div>
 
     <div class="item">
         <b>Like</b>
-        <p class="small">Service ID: 2 | Permintaan: 200</p>
-        <button onclick="previewTask('like')">
-            Periksa Like
-        </button>
+        <p class="small">Service ID: 2 · Batas konfigurasi: 200</p>
+        <button onclick="checkTask('like')">Periksa Like</button>
     </div>
 
-    <div id="task-result" class="status"></div>
+    <div id="task-result" class="status">
+        Belum ada pemeriksaan.
+    </div>
 </div>
 
 <div class="card">
-    <h3>Aktivitas</h3>
-    <div id="activity">Belum ada aktivitas.</div>
+    <h2>Catat Review Manual</h2>
+    <p class="small">
+        Membuat catatan internal. Tidak mengirim permintaan order
+        ke PR.SOCIAL.
+    </p>
+
+    <label>Jenis tugas</label>
+    <select id="review-type">
+        <option value="follow">Follow</option>
+        <option value="like">Like</option>
+    </select>
+
+    <label>Catatan pemeriksaan</label>
+    <textarea id="review-note" rows="3"
+        placeholder="Tulis catatan pemeriksaan..."></textarea>
+
+    <button onclick="createReview()">Simpan Catatan Review</button>
+    <div id="review-result" class="status"></div>
 </div>
 
-<button onclick="loadDashboard()">Refresh Dashboard</button>
+<div class="card">
+    <h2>Antrean Review</h2>
+    <div id="review-queue">Memuat...</div>
+</div>
+
+<div class="card">
+    <h2>Riwayat Aktivitas</h2>
+    <div id="activity">Memuat...</div>
+</div>
 
 <script>
+function el(id) {
+    return document.getElementById(id);
+}
+
 function escapeHtml(value) {
     return String(value ?? "-").replace(/[&<>"']/g, c => ({
         "&": "&amp;",
@@ -192,96 +327,182 @@ function escapeHtml(value) {
     })[c]);
 }
 
-async function loadDashboard() {
-    const accountBox = document.getElementById("accounts");
-    const serviceBox = document.getElementById("services");
+async function api(url, options = {}) {
+    const response = await fetch(url, options);
+    const data = await response.json();
 
-    accountBox.innerText = "Memuat akun...";
-    serviceBox.innerText = "Memuat layanan...";
+    if (!response.ok) {
+        throw new Error(data.error || "Permintaan gagal");
+    }
+
+    return data;
+}
+
+async function refreshAll() {
+    el("accounts").innerText = "Memuat akun...";
+    el("services").innerText = "Memuat layanan...";
 
     try {
-        const response = await fetch("/api/dashboard");
-        const data = await response.json();
+        const data = await api("/api/dashboard");
 
-        if (!response.ok || data.error) {
-            throw new Error(data.error || "Gagal mengambil data");
-        }
+        el("account-count").innerText = data.account_total;
+        el("service-count").innerText = data.service_total;
 
-        document.getElementById("account-count").innerText =
-            data.account_total;
-
-        document.getElementById("service-count").innerText =
-            data.service_total;
-
-        accountBox.innerHTML = data.accounts.length
+        el("accounts").innerHTML = data.accounts.length
             ? data.accounts.map(a =>
                 `<div class="item">
-                    ${escapeHtml(a.username || a.name || "Akun Instagram")}
+                    <b>${escapeHtml(
+                        a.username || a.name || "Akun Instagram"
+                    )}</b>
                 </div>`
             ).join("")
             : "Tidak ada akun aktif.";
 
-        serviceBox.innerHTML = data.services.length
+        el("services").innerHTML = data.services.length
             ? data.services.map(s =>
                 `<div class="item">
-                    <b>${escapeHtml(s.name || s.service || "Layanan")}</b>
+                    <b>${escapeHtml(
+                        s.name || s.service || "Layanan"
+                    )}</b>
                     <div class="small">
-                        ID: ${escapeHtml(s.id ?? s.service_id ?? "-")}
+                        ID: ${escapeHtml(
+                            s.id ?? s.service_id ?? "-"
+                        )}
                     </div>
                 </div>`
             ).join("")
             : "Tidak ada layanan terbuka.";
 
-    } catch (error) {
-        accountBox.innerText = error.message;
-        serviceBox.innerText = error.message;
-    }
-
-    loadActivity();
-}
-
-async function previewTask(type) {
-    const box = document.getElementById("task-result");
-    box.innerText = "Memeriksa konfigurasi...";
-
-    try {
-        const response = await fetch("/api/task-preview/" + type);
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.error || "Pemeriksaan gagal");
+        if (data.errors.length) {
+            el("api-status").innerText = "Sebagian";
+            el("api-status").className = "number error";
+            el("services").innerHTML +=
+                `<p class="error">${data.errors.map(escapeHtml).join("<br>")}</p>`;
+        } else {
+            el("api-status").innerText = "OK";
+            el("api-status").className = "number good";
         }
 
-        box.innerText =
+        el("updated").innerText =
+            "Pembaruan: " + new Date(data.updated_at).toLocaleString();
+
+    } catch (error) {
+        el("api-status").innerText = "Error";
+        el("api-status").className = "number error";
+        el("accounts").innerText = error.message;
+        el("services").innerText = error.message;
+    }
+
+    await loadReviews();
+    await loadActivity();
+}
+
+async function checkTask(type) {
+    el("task-result").innerText = "Memeriksa konfigurasi...";
+
+    try {
+        const data = await api("/api/task-preview/" + type);
+
+        el("task-result").innerText =
             data.task +
             " | Service ID: " + data.service_id +
             " | Jumlah: " + data.requested_count +
-            " | " + data.execution +
             " | Order dialokasikan: " + data.order_allocated;
 
-        loadActivity();
+        await loadActivity();
     } catch (error) {
-        box.innerText = error.message;
+        el("task-result").innerText = error.message;
+    }
+}
+
+async function createReview() {
+    const type = el("review-type").value;
+    const note = el("review-note").value;
+
+    el("review-result").innerText = "Menyimpan...";
+
+    try {
+        const data = await api("/api/reviews", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                task_type: type,
+                note: note
+            })
+        });
+
+        el("review-result").innerText =
+            "Catatan review berhasil disimpan. ID: " + data.id;
+
+        el("review-note").value = "";
+
+        await loadReviews();
+        await loadActivity();
+    } catch (error) {
+        el("review-result").innerText = error.message;
+    }
+}
+
+async function loadReviews() {
+    try {
+        const data = await api("/api/reviews");
+
+        el("review-count").innerText = data.reviews.length;
+
+        el("review-queue").innerHTML = data.reviews.length
+            ? data.reviews.map(r =>
+                `<div class="item">
+                    <b>${escapeHtml(r.task_name)}</b>
+                    <div class="small">
+                        ID: ${escapeHtml(r.id)} ·
+                        ${escapeHtml(r.status)}
+                    </div>
+                    <p>${escapeHtml(r.note || "Tanpa catatan")}</p>
+                    <button class="secondary"
+                        onclick="closeReview('${escapeHtml(r.id)}')">
+                        Tandai Selesai Ditinjau
+                    </button>
+                </div>`
+            ).join("")
+            : "Belum ada catatan review.";
+    } catch (error) {
+        el("review-queue").innerText = error.message;
+    }
+}
+
+async function closeReview(id) {
+    try {
+        await api("/api/reviews/" + encodeURIComponent(id) + "/close", {
+            method: "POST"
+        });
+
+        await loadReviews();
+        await loadActivity();
+    } catch (error) {
+        alert(error.message);
     }
 }
 
 async function loadActivity() {
     try {
-        const response = await fetch("/api/activity");
-        const data = await response.json();
+        const data = await api("/api/activity");
 
-        document.getElementById("activity").innerHTML =
-            data.activities.length
+        el("activity").innerHTML = data.activities.length
             ? data.activities.map(a =>
-                `<div class="item">${escapeHtml(a.message)}</div>`
+                `<div class="item">
+                    ${escapeHtml(a.message)}
+                    <div class="small">
+                        ${escapeHtml(a.time)}
+                    </div>
+                </div>`
             ).join("")
             : "Belum ada aktivitas.";
     } catch (error) {
-        document.getElementById("activity").innerText = error.message;
+        el("activity").innerText = error.message;
     }
 }
 
-loadDashboard();
+refreshAll();
 </script>
 
 </body>
@@ -296,38 +517,17 @@ def home():
 
 @app.route("/api/dashboard")
 def dashboard():
-    accounts_result = api_get("accounts", {
-        "platform": "instagram",
-        "status": "active",
-        "page": 1,
-        "limit": 100
-    })
+    data = get_dashboard_data()
 
-    services_result = api_get("services")
-
-    if "error" in accounts_result:
+    if data["errors"] and not data["accounts"] and not data["services"]:
         return jsonify({
-            "error": "Gagal mengambil akun: " +
-                     accounts_result["error"]
+            "error": "Tidak dapat mengambil data API",
+            "details": data["errors"]
         }), 502
 
-    if "error" in services_result:
-        return jsonify({
-            "error": "Gagal mengambil layanan: " +
-                     services_result["error"]
-        }), 502
+    log_activity("Dashboard diperbarui")
 
-    accounts = accounts_result.get("accounts", [])
-    services = services_result.get("services", [])
-
-    return jsonify({
-        "account_total": accounts_result.get(
-            "total", len(accounts)
-        ),
-        "accounts": accounts,
-        "service_total": len(services),
-        "services": services
-    })
+    return jsonify(data)
 
 
 @app.route("/api/task-config")
@@ -343,26 +543,84 @@ def task_preview(task_type):
     task = TASK_SERVICES.get(task_type)
 
     if not task:
-        return jsonify({
-            "error": "Jenis tugas tidak dikenal"
-        }), 404
+        return jsonify({"error": "Jenis tugas tidak dikenal"}), 404
 
-    log_activity(
-        "Pemeriksaan konfigurasi " + task["name"]
-    )
+    log_activity("Konfigurasi " + task["name"] + " diperiksa")
 
     return jsonify({
         "task": task["name"],
         "service_id": task["service_id"],
         "requested_count": task["requested_count"],
-        "execution": "requires_manual_review",
+        "execution": "manual_review_only",
         "order_allocated": False
     })
 
 
+@app.route("/api/reviews", methods=["GET"])
+def get_reviews():
+    with lock:
+        return jsonify({
+            "reviews": list(review_queue)
+        })
+
+
+@app.route("/api/reviews", methods=["POST"])
+def create_review():
+    data = request.get_json(silent=True) or {}
+
+    task_type = data.get("task_type")
+    note = str(data.get("note", "")).strip()
+
+    task = TASK_SERVICES.get(task_type)
+
+    if not task:
+        return jsonify({"error": "Jenis tugas tidak valid"}), 400
+
+    if len(note) > 1000:
+        return jsonify({"error": "Catatan maksimal 1000 karakter"}), 400
+
+    review_id = str(int(datetime.now(timezone.utc).timestamp() * 1000))
+
+    record = {
+        "id": review_id,
+        "task_type": task_type,
+        "task_name": task["name"],
+        "service_id": task["service_id"],
+        "status": "menunggu_review",
+        "note": note,
+        "created_at": now()
+    }
+
+    with lock:
+        review_queue.insert(0, record)
+        del review_queue[100:]
+
+    log_activity("Catatan review dibuat: " + task["name"])
+
+    return jsonify({
+        "success": True,
+        "id": review_id,
+        "message": "Catatan review disimpan"
+    })
+
+
+@app.route("/api/reviews/<review_id>/close", methods=["POST"])
+def close_review(review_id):
+    with lock:
+        for review in review_queue:
+            if review["id"] == review_id:
+                review["status"] = "selesai_ditinjau"
+                log_activity(
+                    "Review ditandai selesai: " + review["task_name"]
+                )
+                return jsonify({"success": True})
+
+    return jsonify({"error": "Catatan tidak ditemukan"}), 404
+
+
 @app.route("/api/activity")
 def get_activity():
-    with log_lock:
+    with lock:
         return jsonify({
             "activities": list(activity_log)
         })
@@ -370,7 +628,10 @@ def get_activity():
 
 @app.route("/health")
 def health():
-    return jsonify({"status": "ok"})
+    return jsonify({
+        "status": "ok",
+        "application": "PR.SOCIAL Manager V2"
+    })
 
 
 if __name__ == "__main__":
