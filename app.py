@@ -21,7 +21,8 @@ REQUIRED_ENV = [
     "FLASK_SECRET_KEY",
     "SUPABASE_URL",
     "SUPABASE_ANON_KEY",
-    "TOKEN_ENCRYPTION_KEY"
+    "TOKEN_ENCRYPTION_KEY",
+    "SUPABASE_PUBLISHABLE_KEY"
 ]
 
 missing = [key for key in REQUIRED_ENV if not os.getenv(key)]
@@ -42,7 +43,13 @@ app.config.update(
 )
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
-SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
+SUPABASE_ANON_KEY = (
+    os.environ.get("SUPABASE_ANON_KEY")
+    or os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+)
+
+if not SUPABASE_ANON_KEY:
+    raise RuntimeError("SUPABASE_ANON_KEY atau SUPABASE_PUBLISHABLE_KEY belum tersedia.")
 TOKEN_ENCRYPTION_KEY = os.environ["TOKEN_ENCRYPTION_KEY"]
 
 API_BASE = "https://api.pr.social/api/v1"
