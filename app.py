@@ -2211,6 +2211,10 @@ TASKS_PAGE = """
   </div>
 
   {% if active_order.url %}
+  <div class="p-3 rounded-xl bg-midnight-950/70 border border-white/10 space-y-1.5">
+    <div class="text-[10px] font-medium uppercase tracking-wider text-slate-400">Tautan Target Asli dari PR.SOCIAL</div>
+    <div class="text-xs font-mono text-violet-200 break-all">{{ active_order.url }}</div>
+  </div>
   <a href="{{ active_order.url }}" target="_blank" rel="noopener noreferrer"
      class="ig-login-btn flex items-center justify-between gap-3 w-full px-5 py-3.5 rounded-2xl text-white text-sm font-bold">
     <span class="inline-flex items-center gap-2.5 truncate">
@@ -2221,19 +2225,26 @@ TASKS_PAGE = """
   </a>
   {% endif %}
 
-  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
     <form method="POST" action="{{ url_for('task_check') }}" class="m-0">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-      <button type="submit" class="btn-primary w-full py-3 rounded-xl text-sm font-bold text-white flex items-center justify-center gap-2">
+      <button type="submit" class="btn-primary w-full py-3 rounded-xl text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2">
         <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-        <span>Konfirmasi Selesai (/check)</span>
+        <span>Selesai (/check)</span>
       </button>
     </form>
     <form method="POST" action="{{ url_for('task_ignore') }}" class="m-0">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-      <button type="submit" class="w-full py-3 rounded-xl text-sm font-semibold border border-white/15 text-slate-200 hover:bg-white/5 flex items-center justify-center gap-2">
+      <button type="submit" class="w-full py-3 rounded-xl text-xs sm:text-sm font-semibold border border-white/15 text-slate-200 hover:bg-white/5 flex items-center justify-center gap-2">
         <i data-lucide="skip-forward" class="w-4 h-4"></i>
-        <span>Lewati Tugas (/ignore)</span>
+        <span>Lewati (/ignore)</span>
+      </button>
+    </form>
+    <form method="POST" action="{{ url_for('task_cancel') }}" class="m-0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit" class="w-full py-3 rounded-xl text-xs sm:text-sm font-semibold bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 flex items-center justify-center gap-2">
+        <i data-lucide="link-2-off" class="w-4 h-4"></i>
+        <span>Link Rusak (/cancel)</span>
       </button>
     </form>
   </div>
@@ -2513,6 +2524,39 @@ def task_ignore():
             append_task_log(active_order["id"], active_order["account"], "dilewati", "Tugas dilepas agar akun bebas.")
             session.pop("active_order", None)
             flash(f"Tugas #{active_order['id']} dilewati dan akun sudah bebas kembali.")
+    except (requests.RequestException, ValueError, RuntimeError) as error:
+        flash(str(error))
+
+    return redirect(url_for("tasks"))
+
+
+@app.route("/tasks/cancel", methods=["POST"])
+def task_cancel():
+    if not current_user():
+        return redirect(url_for("login"))
+
+    active_order = session.get("active_order")
+    if not active_order:
+        flash("Tidak ada tugas aktif untuk dibatalkan.")
+        return redirect(url_for("tasks"))
+
+    try:
+        token = get_pr_token()
+        data = pr_api_request(
+            "GET",
+            "/cancel",
+            token,
+            params={
+                "order_id": active_order["id"],
+                "account_identity": active_order["account"]
+            }
+        )
+        if data.get("error"):
+            flash(format_pr_error(data))
+        else:
+            append_task_log(active_order["id"], active_order["account"], "link rusak", "Dilaporkan via /cancel agar order diperiksa.")
+            session.pop("active_order", None)
+            flash(f"Tugas #{active_order['id']} dilaporkan sebagai link rusak (/cancel).")
     except (requests.RequestException, ValueError, RuntimeError) as error:
         flash(str(error))
 
