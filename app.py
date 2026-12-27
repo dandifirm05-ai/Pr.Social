@@ -1299,19 +1299,21 @@ def logout():
 
 INSTAGRAM_PAGE = """
 <div class="card">
-    <h2>◎ Akun Instagram Saya</h2>
+    <h2>◎ Instagram log in</h2>
     <p class="small">
         Kelola akun Instagram yang kamu gunakan di PR.SOCIAL Manager.
     </p>
 
-    <a href="https://www.instagram.com/"
-       target="_blank"
-       rel="noopener noreferrer"
-       class="instagram-login">
-       <span style="font-size:23px">◎</span>
-       Login dengan Instagram
-       <span style="margin-left:auto">↗</span>
-    </a>
+    
+<a href="https://www.instagram.com/"
+   target="_blank"
+   rel="noopener noreferrer"
+   class="instagram-login">
+    <span>📸</span>
+    Login dengan Instagram
+    <span>↗</span>
+</a>
+
 
     <p class="small">
         Tombol ini membuka website resmi Instagram.
