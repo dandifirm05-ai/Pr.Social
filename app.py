@@ -769,6 +769,7 @@ Dashboard akun PR.SOCIAL kamu.
 
 <div class="nav">
 <a href="{{ url_for('dashboard') }}">Dashboard</a>
+<a href="{{ url_for('instagram') }}">◎ Akun Instagram</a>
 <a href="{{ url_for('connect') }}">Hubungkan API</a>
 <a href="{{ url_for('logout') }}">Keluar</a>
 </div>
@@ -1290,6 +1291,360 @@ def logout():
     session.clear()
 
     return redirect(url_for("login"))
+
+
+# ==================================================
+# INSTAGRAM ACCOUNT MANAGEMENT
+# ==================================================
+
+INSTAGRAM_PAGE = """
+<div class="card">
+    <h2>◎ Akun Instagram Saya</h2>
+    <p class="small">
+        Kelola akun Instagram yang kamu gunakan di PR.SOCIAL Manager.
+    </p>
+
+    <a href="https://www.instagram.com/"
+       target="_blank"
+       rel="noopener noreferrer"
+       class="instagram-login">
+       <span style="font-size:23px">◎</span>
+       Login dengan Instagram
+       <span style="margin-left:auto">↗</span>
+    </a>
+
+    <p class="small">
+        Tombol ini membuka website resmi Instagram.
+        Login Instagram tidak otomatis dibagikan ke dashboard ini.
+    </p>
+</div>
+
+<div class="card">
+    <h3>Tambah Username Instagram</h3>
+
+    <form method="POST"
+          action="{{ url_for('instagram_add') }}">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token }}">
+
+        <input
+            type="text"
+            name="instagram_username"
+            placeholder="Contoh: username_anda"
+            maxlength="30"
+            required>
+
+        <button type="submit">
+            + Tambahkan Akun
+        </button>
+    </form>
+
+    <p class="small">
+        Maksimal 10 akun Instagram per pengguna.
+        Jangan masukkan password Instagram atau kode 2FA.
+    </p>
+</div>
+
+<div class="card">
+    <h3>Daftar Akun Terhubung</h3>
+
+    <p class="small">
+        {{ accounts|length }} dari 10 akun digunakan.
+    </p>
+
+    {% if accounts %}
+
+        {% for account in accounts %}
+
+        <div style="
+            padding:15px;
+            margin:12px 0;
+            background:#1b2a40;
+            border-radius:12px;
+        ">
+
+            <b>◎ @{{ account.instagram_username }}</b>
+
+            <p class="small">
+                Akun tercatat di PR.SOCIAL Manager
+            </p>
+
+            <a href="{{ account.profile_url }}"
+               target="_blank"
+               rel="noopener noreferrer">
+                Buka Profil Instagram ↗
+            </a>
+
+            <form method="POST"
+                  action="{{ url_for(
+                    'instagram_delete',
+                    account_id=account.id
+                  ) }}"
+                  onsubmit="return confirm(
+                    'Hapus akun Instagram ini?'
+                  )">
+
+                <input type="hidden"
+                       name="csrf_token"
+                       value="{{ csrf_token }}">
+
+                <button type="submit"
+                        style="background:#991b1b">
+                    Hapus Akun
+                </button>
+            </form>
+
+        </div>
+
+        {% endfor %}
+
+    {% else %}
+
+        <p class="small">
+            Belum ada akun Instagram yang ditambahkan.
+        </p>
+
+    {% endif %}
+</div>
+
+<style>
+.instagram-login {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    width:100%;
+    padding:16px 18px;
+    margin:15px 0;
+    border-radius:13px;
+    background:linear-gradient(
+        110deg,#833ab4,#c13584,#e1306c,#f77737
+    );
+    color:white;
+    font-size:15px;
+    font-weight:bold;
+    text-decoration:none;
+    box-shadow:0 7px 22px rgba(193,53,132,.25);
+    transition:transform .2s,filter .2s;
+}
+.instagram-login:hover {
+    transform:translateY(-2px);
+    filter:brightness(1.12);
+}
+</style>
+"""
+
+
+def get_instagram_accounts():
+
+    user = current_user()
+
+    if not user:
+        return []
+
+    response = db_request(
+        "GET",
+        "instagram_accounts",
+        params={
+            "select": "id,instagram_username,profile_url,created_at",
+            "user_id": f"eq.{user['id']}",
+            "order": "created_at.desc",
+            "limit": "10"
+        }
+    )
+
+    if not response.ok:
+        app.logger.error(
+            "Instagram account lookup failed: HTTP %s | %s",
+            response.status_code,
+            response.text[:500]
+        )
+        response.raise_for_status()
+
+    data = response.json()
+
+    if not isinstance(data, list):
+        raise ValueError(
+            "Format data akun Instagram tidak sesuai."
+        )
+
+    return data
+
+
+@app.route("/instagram")
+def instagram():
+
+    if not current_user():
+        return redirect(url_for("login"))
+
+    try:
+        accounts = get_instagram_accounts()
+
+        return page(
+            INSTAGRAM_PAGE,
+            accounts=accounts
+        )
+
+    except requests.RequestException:
+
+        app.logger.exception(
+            "Instagram account page database error."
+        )
+
+        flash(
+            "Gagal membaca daftar akun Instagram."
+        )
+
+    except ValueError as error:
+        flash(str(error))
+
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/instagram/add", methods=["POST"])
+def instagram_add():
+
+    if not current_user():
+        return redirect(url_for("login"))
+
+    username = request.form.get(
+        "instagram_username", ""
+    ).strip().lstrip("@")
+
+    # Validasi username
+    allowed = (
+        "abcdefghijklmnopqrstuvwxyz"
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        "0123456789_."
+    )
+
+    if (
+        not username
+        or len(username) > 30
+        or len(username) < 1
+        or any(char not in allowed for char in username)
+        or username.startswith(".")
+        or username.endswith(".")
+        or ".." in username
+    ):
+        flash("Username Instagram tidak valid.")
+        return redirect(url_for("instagram"))
+
+    user_id = current_user()["id"]
+
+    try:
+
+        # Ambil daftar akun milik pengguna ini saja
+        existing = db_request(
+            "GET",
+            "instagram_accounts",
+            params={
+                "select": "id,instagram_username",
+                "user_id": f"eq.{user_id}",
+                "limit": "10"
+            }
+        )
+
+        if not existing.ok:
+            existing.raise_for_status()
+
+        accounts = existing.json()
+
+        # Cegah username ganda
+        duplicate = any(
+            item.get("instagram_username", "").lower()
+            == username.lower()
+            for item in accounts
+        )
+
+        if duplicate:
+            flash("Akun Instagram tersebut sudah ditambahkan.")
+            return redirect(url_for("instagram"))
+
+        # Maksimal 10 akun per pengguna
+        if len(accounts) >= 10:
+            flash("Maksimal 10 akun Instagram per pengguna.")
+            return redirect(url_for("instagram"))
+
+        profile_url = (
+            "https://www.instagram.com/" + username + "/"
+        )
+
+        saved = db_request(
+            "POST",
+            "instagram_accounts",
+            json={
+                "user_id": user_id,
+                "instagram_username": username,
+                "profile_url": profile_url
+            }
+        )
+
+        if not saved.ok:
+            app.logger.error(
+                "Instagram account save failed: HTTP %s | %s",
+                saved.status_code,
+                saved.text[:500]
+            )
+            saved.raise_for_status()
+
+        flash(
+            "Username Instagram berhasil ditambahkan!"
+        )
+
+    except requests.RequestException:
+
+        app.logger.exception(
+            "Instagram account save request failed."
+        )
+
+        flash(
+            "Gagal menyimpan akun ke Supabase."
+        )
+
+    return redirect(url_for("instagram"))
+
+
+@app.route(
+    "/instagram/delete/<account_id>",
+    methods=["POST"]
+)
+def instagram_delete(account_id):
+
+    if not current_user():
+        return redirect(url_for("login"))
+
+    user_id = current_user()["id"]
+
+    try:
+
+        deleted = db_request(
+            "DELETE",
+            "instagram_accounts",
+            params={
+                "id": f"eq.{account_id}",
+                "user_id": f"eq.{user_id}"
+            }
+        )
+
+        if not deleted.ok:
+            deleted.raise_for_status()
+
+        flash("Akun Instagram berhasil dihapus.")
+
+    except requests.RequestException:
+
+        app.logger.exception(
+            "Instagram account deletion failed."
+        )
+
+        flash(
+            "Gagal menghapus akun Instagram."
+        )
+
+    return redirect(url_for("instagram"))
+
 
 
 # ==================================================
