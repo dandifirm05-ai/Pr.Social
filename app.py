@@ -661,12 +661,16 @@ def connect():
             )
 
             if not existing.ok:
-                app.logger.error(
-                    "Supabase lookup failed: HTTP %s",
-                    existing.status_code
-                )
-                flash("Supabase gagal membaca data koneksi.")
-                return redirect(url_for("connect"))
+    app.logger.error(
+        "Supabase lookup failed: HTTP %s | Response: %s",
+        existing.status_code,
+        existing.text[:1000]
+    )
+    flash(
+        f"Gagal membaca koneksi Supabase "
+        f"(HTTP {existing.status_code}). Periksa Vercel Logs."
+    )
+    return redirect(url_for("connect"))
 
             rows = existing.json()
 
