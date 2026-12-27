@@ -245,9 +245,11 @@ def dashboard():
             accounts = account_data.get("accounts", [])
             services = service_data.get("services", [])
             api_message = "Data berhasil diperbarui dari PR.SOCIAL."
-    except Exception:
-        api_message = "Data API belum dapat diambil. Periksa token atau koneksi."
-
+    except Exception as e:
+    print("CONNECT ERROR:", repr(e))
+    if hasattr(e, "response") and e.response is not None:
+        print("SUPABASE RESPONSE:", e.response.status_code, e.response.text[:1000])
+    flash("Gagal menyimpan token. Periksa Vercel Logs.")
     account_rows = "".join(
         f"<tr><td>{a.get('username', a.get('account', 'Instagram'))}</td>"
         f"<td>{a.get('status', '-')}</td></tr>"
