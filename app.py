@@ -1,12 +1,15 @@
 import os
 import hmac
+import base64
 import secrets
 import logging
+from urllib.parse import urlencode
 from datetime import timedelta
 
 import requests
 from flask import (
     Flask,
+    Response,
     request,
     redirect,
     session,
@@ -73,7 +76,41 @@ app.config.update(
 
 API_BASE = "https://api.pr.social/api/v1"
 
+# Opsional: Instagram API with Instagram Login (OAuth)
+INSTAGRAM_APP_ID = os.environ.get("INSTAGRAM_APP_ID", "").strip()
+INSTAGRAM_APP_SECRET = os.environ.get("INSTAGRAM_APP_SECRET", "").strip()
+INSTAGRAM_REDIRECT_URI = os.environ.get("INSTAGRAM_REDIRECT_URI", "").strip()
+IG_OAUTH_AUTHORIZE = "https://www.instagram.com/oauth/authorize"
+IG_OAUTH_TOKEN = "https://api.instagram.com/oauth/access_token"
+IG_GRAPH_BASE = "https://graph.instagram.com"
+
 logging.basicConfig(level=logging.INFO)
+
+
+# ==================================================
+# EMBEDDED UI ASSETS (SELF-CONTAINED FOR VERCEL)
+# ==================================================
+
+AVATAR_JPG = base64.b64decode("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")
+REWARD_JPG = base64.b64decode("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")
+
+
+@app.route("/assets/avatar.jpg")
+def asset_avatar():
+    return Response(
+        AVATAR_JPG,
+        mimetype="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"}
+    )
+
+
+@app.route("/assets/reward.jpg")
+def asset_reward():
+    return Response(
+        REWARD_JPG,
+        mimetype="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"}
+    )
 
 
 # ==================================================
@@ -97,819 +134,359 @@ def decrypt_token(token):
 
 
 # ==================================================
-# HTML LAYOUT (MOBILE-FIRST NEON INDIGO UI)
+# HTML LAYOUT (TAILWIND MIDNIGHT INDIGO + MOBILE FIRST)
 # ==================================================
 
-BASE = """
-<!DOCTYPE html>
-<html lang="id">
+BASE = """<!DOCTYPE html>
+<html lang="id" class="dark">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>PR.SOCIAL Manager</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-<style>
-  :root {
-    --bg: #090b1a;
-    --sidebar: #0d1026;
-    --card: #141936;
-    --card-deep: #0f132b;
-    --border: rgba(139, 92, 246, 0.20);
-    --text: #f8fafc;
-    --muted: #94a3b8;
-    --violet: #7c3aed;
-    --indigo: #6366f1;
-    --emerald: #10b981;
-    --rose: #ef4444;
-    --amber: #f59e0b;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    background:
-      radial-gradient(ellipse 80% 45% at 85% -5%, rgba(124, 58, 237, 0.24), transparent 60%),
-      radial-gradient(ellipse 55% 40% at 10% 10%, rgba(59, 130, 246, 0.14), transparent 55%),
-      var(--bg);
-    color: var(--text);
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    min-height: 100vh;
-    overflow-x: hidden;
-  }
-  a { color: #a78bfa; text-decoration: none; }
-  a:hover { color: #c4b5fd; }
-
-  /* ---------- AUTH SHELL ---------- */
-  .auth-wrap {
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 18px;
-  }
-  .auth-card {
-    width: 100%;
-    max-width: 420px;
-    background: linear-gradient(180deg, rgba(22, 27, 60, 0.94), rgba(14, 17, 40, 0.98));
-    border: 1px solid var(--border);
-    border-radius: 24px;
-    padding: 28px 24px;
-    box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
-  }
-  .brand-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .brand-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #8b5cf6, #4f46e5);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 8px 20px -6px rgba(124, 58, 237, 0.75);
-    flex-shrink: 0;
-  }
-  .brand-title { font-size: 16px; font-weight: 800; color: #fff; line-height: 1.1; }
-  .brand-sub { font-size: 11px; color: #c4b5fd; font-weight: 500; }
-
-  /* ---------- APP SHELL ---------- */
-  .app-shell { display: flex; min-height: 100vh; }
-  .sidebar {
-    display: none;
-    width: 248px;
-    flex-shrink: 0;
-    background: linear-gradient(180deg, #0d1026 0%, #090b1a 100%);
-    border-right: 1px solid rgba(139, 92, 246, 0.16);
-    padding: 20px 14px;
-    flex-direction: column;
-    position: sticky;
-    top: 0;
-    height: 100vh;
-    overflow-y: auto;
-  }
-  @media (min-width: 1024px) {
-    .sidebar { display: flex; }
-  }
-  .profile-box {
-    text-align: center;
-    padding: 18px 8px 16px;
-    margin: 14px 0 12px;
-    border-top: 1px solid rgba(255,255,255,0.06);
-    border-bottom: 1px solid rgba(255,255,255,0.06);
-  }
-  .avatar-ring {
-    width: 60px;
-    height: 60px;
-    margin: 0 auto 10px;
-    border-radius: 50%;
-    padding: 2px;
-    background: linear-gradient(135deg, #8b5cf6, #3b82f6);
-  }
-  .avatar-inner {
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    background: #171c3d;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 800;
-    font-size: 18px;
-    color: #fff;
-  }
-  .profile-name {
-    font-size: 12px;
-    font-weight: 700;
-    color: #fff;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .profile-online {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 11px;
-    color: #34d399;
-    margin-top: 4px;
-    font-weight: 500;
-  }
-  .dot-green {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #10b981;
-    box-shadow: 0 0 8px rgba(16,185,129,0.8);
-  }
-  .nav-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
-  .nav-link {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    padding: 10px 13px;
-    border-radius: 12px;
-    font-size: 13px;
-    font-weight: 600;
-    color: #cbd5e1;
-    transition: background .15s, color .15s;
-  }
-  .nav-link:hover { background: rgba(255,255,255,0.06); color: #fff; }
-  .nav-link.active {
-    background: linear-gradient(90deg, #7c3aed 0%, #6366f1 100%);
-    color: #fff;
-    box-shadow: 0 6px 18px -6px rgba(124, 58, 237, 0.8);
-  }
-  .nav-badge {
-    margin-left: auto;
-    background: rgba(255,255,255,0.12);
-    color: #fff;
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 999px;
-  }
-  .logout-side {
-    margin-top: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 10px;
-    border-radius: 12px;
-    border: 1px solid rgba(255,255,255,0.12);
-    color: #e2e8f0;
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .logout-side:hover { background: rgba(239, 68, 68, 0.14); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
-
-  .promo-box {
-    margin-top: 14px;
-    padding: 16px 12px;
-    border-radius: 16px;
-    background: linear-gradient(155deg, #6d28d9 0%, #4c1d95 55%, #312e81 100%);
-    border: 1px solid rgba(196, 181, 253, 0.25);
-    text-align: center;
-  }
-  .promo-title { font-size: 12px; font-weight: 800; color: #fff; line-height: 1.35; }
-  .promo-desc { font-size: 10px; color: #ede9fe; opacity: .85; margin-top: 5px; line-height: 1.4; }
-
-  /* ---------- MAIN COLUMN ---------- */
-  .main-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    height: 62px;
-    padding: 0 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    background: rgba(9, 11, 26, 0.84);
-    backdrop-filter: blur(14px);
-    border-bottom: 1px solid rgba(139, 92, 246, 0.15);
-  }
-  @media (min-width: 1024px) {
-    .topbar { padding: 0 28px; }
-  }
-  .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .hamburger {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    border: 1px solid rgba(255,255,255,0.12);
-    background: rgba(255,255,255,0.04);
-    color: #fff;
-    cursor: pointer;
-    padding: 0;
-    margin: 0;
-  }
-  @media (min-width: 1024px) {
-    .hamburger { display: none; }
-    .topbar-brand-mobile { display: none !important; }
-  }
-  .user-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 12px 5px 5px;
-    border-radius: 999px;
-    background: rgba(22, 27, 60, 0.92);
-    border: 1px solid rgba(139, 92, 246, 0.25);
-    color: #fff;
-    font-size: 12px;
-    font-weight: 600;
-    max-width: 210px;
-  }
-  .user-pill-dot {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #8b5cf6, #3b82f6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
-    font-weight: 800;
-    flex-shrink: 0;
-  }
-  .user-pill-text {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .content {
-    width: 100%;
-    max-width: 1060px;
-    margin: 0 auto;
-    padding: 20px 16px 96px;
-  }
-  @media (min-width: 1024px) {
-    .content { padding: 26px 28px 36px; }
-  }
-
-  /* ---------- CARDS & UI ---------- */
-  .card {
-    background: linear-gradient(180deg, rgba(22, 27, 60, 0.92) 0%, rgba(16, 20, 46, 0.96) 100%);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 18px;
-    margin-bottom: 16px;
-    box-shadow: 0 12px 30px -16px rgba(0, 0, 0, 0.65);
-  }
-  @media (min-width: 640px) {
-    .card { padding: 22px; border-radius: 22px; }
-  }
-  .page-heading { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: #fff; }
-  .page-sub { margin: 5px 0 18px; font-size: 13px; color: var(--muted); }
-  .card-title { margin: 0; font-size: 15px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px; }
-  .small { color: var(--muted); font-size: 12px; line-height: 1.5; }
-
-  /* KPI Grid (2x2 on mobile, 4 cols on desktop) */
-  .kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
-    margin-bottom: 16px;
-  }
-  @media (min-width: 1024px) {
-    .kpi-grid { grid-template-columns: repeat(4, 1fr); gap: 14px; }
-  }
-  .kpi {
-    border-radius: 18px;
-    padding: 14px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    color: #fff;
-    min-width: 0;
-    transition: transform .12s, filter .15s;
-  }
-  .kpi:hover { filter: brightness(1.06); transform: translateY(-1px); color: #fff; }
-  .kpi-blue { background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 50%, #3730a3 100%); box-shadow: 0 10px 24px -10px rgba(37,99,235,0.65); }
-  .kpi-green { background: linear-gradient(135deg, #10b981 0%, #059669 52%, #047857 100%); box-shadow: 0 10px 24px -10px rgba(16,185,129,0.65); }
-  .kpi-purple { background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 52%, #5b21b6 100%); box-shadow: 0 10px 24px -10px rgba(124,58,237,0.65); }
-  .kpi-gold { background: linear-gradient(135deg, #f59e0b 0%, #d97706 58%, #b45309 100%); box-shadow: 0 10px 24px -10px rgba(245,158,11,0.6); }
-  .kpi-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    background: rgba(255,255,255,0.2);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-  .kpi-label { font-size: 11px; font-weight: 500; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .kpi-val { font-size: 20px; font-weight: 800; line-height: 1.15; margin-top: 2px; }
-  .kpi-sub { font-size: 10px; opacity: .85; margin-top: 1px; }
-
-  /* Two-column dashboard grid */
-  .grid-2 {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 16px;
-    margin-bottom: 16px;
-  }
-  @media (min-width: 1024px) {
-    .grid-2 { grid-template-columns: 7fr 5fr; }
-    .grid-2 .card { margin-bottom: 0; }
-  }
-
-  /* Forms & Buttons */
-  label.field-label { display: block; font-size: 12px; font-weight: 600; color: #cbd5e1; margin: 10px 0 6px; }
-  input[type="text"], input[type="email"], input[type="password"], select {
-    width: 100%;
-    padding: 12px 14px;
-    border-radius: 12px;
-    border: 1px solid rgba(139, 92, 246, 0.28);
-    background: #0b0e21;
-    color: #fff;
-    font-size: 14px;
-    font-family: inherit;
-    outline: none;
-    margin: 0 0 6px;
-  }
-  input:focus, select:focus {
-    border-color: #8b5cf6;
-    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.22);
-  }
-  button, .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    padding: 12px 16px;
-    margin-top: 8px;
-    border-radius: 12px;
-    border: 0;
-    background: linear-gradient(90deg, #7c3aed 0%, #6366f1 100%);
-    color: #fff;
-    font-size: 14px;
-    font-weight: 700;
-    font-family: inherit;
-    cursor: pointer;
-    box-shadow: 0 8px 20px -6px rgba(124, 58, 237, 0.7);
-    transition: filter .15s, transform .1s;
-    text-decoration: none;
-  }
-  button:hover, .btn:hover { filter: brightness(1.08); color: #fff; }
-  button:active, .btn:active { transform: scale(0.98); }
-  .btn-secondary {
-    background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.14);
-    box-shadow: none;
-    color: #e2e8f0;
-  }
-  .btn-danger {
-    background: linear-gradient(90deg, #dc2626, #b91c1c);
-    box-shadow: 0 8px 18px -6px rgba(220, 38, 38, 0.55);
-  }
-  .btn-sm { width: auto; padding: 8px 13px; font-size: 12px; margin-top: 0; border-radius: 10px; }
-
-  .exec-row {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 10px;
-    margin-top: 14px;
-    align-items: end;
-  }
-  @media (min-width: 700px) {
-    .exec-row { grid-template-columns: 1fr 1fr auto; }
-    .exec-row .btn { width: auto; min-width: 180px; margin-top: 0; }
-  }
-  .exec-status-box {
-    margin-top: 14px;
-    padding: 14px;
-    border-radius: 14px;
-    background: rgba(9, 11, 26, 0.72);
-    border: 1px solid rgba(139, 92, 246, 0.2);
-  }
-
-  /* Badges */
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-  .pill-green { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
-  .pill-amber { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
-  .pill-violet { background: rgba(139, 92, 246, 0.16); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.3); }
-
-  /* Instagram rows */
-  .ig-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 11px 12px;
-    border-radius: 14px;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.06);
-    margin-top: 8px;
-  }
-  .ig-icon {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: radial-gradient(circle at 30% 107%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285AEB 90%);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    flex-shrink: 0;
-  }
-  .instagram-login {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    width: 100%;
-    padding: 15px 18px;
-    border-radius: 16px;
-    background: linear-gradient(110deg, #833ab4, #c13584, #e1306c, #f77737);
-    color: #fff;
-    font-size: 14px;
-    font-weight: 700;
-    box-shadow: 0 10px 24px -8px rgba(193, 53, 132, 0.5);
-    margin-bottom: 16px;
-  }
-  .instagram-login:hover { filter: brightness(1.08); color: #fff; }
-
-  /* Alerts */
-  .alert {
-    padding: 12px 14px;
-    border-radius: 14px;
-    background: rgba(124, 58, 237, 0.16);
-    border: 1px solid rgba(139, 92, 246, 0.35);
-    color: #f5f3ff;
-    font-size: 13px;
-    font-weight: 500;
-    margin-bottom: 14px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  /* Table & responsive cards */
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th {
-    text-align: left;
-    color: var(--muted);
-    font-weight: 600;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: .04em;
-    padding: 10px 12px;
-    border-bottom: 1px solid rgba(255,255,255,0.08);
-  }
-  td {
-    padding: 12px;
-    border-bottom: 1px solid rgba(255,255,255,0.05);
-    color: #e2e8f0;
-  }
-  tr:last-child td { border-bottom: 0; }
-  @media (max-width: 640px) {
-    .srv-desktop { display: none; }
-    .srv-mobile { display: flex !important; flex-direction: column; gap: 10px; }
-  }
-  .srv-mobile { display: none; }
-  .srv-card {
-    padding: 14px;
-    border-radius: 14px;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.07);
-  }
-
-  /* Empty state */
-  .empty-box {
-    text-align: center;
-    padding: 26px 16px;
-    border-radius: 16px;
-    border: 1px dashed rgba(139, 92, 246, 0.3);
-    background: rgba(9, 11, 26, 0.45);
-  }
-
-  /* Mobile Drawer */
-  .drawer-overlay {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.65);
-    backdrop-filter: blur(4px);
-    z-index: 50;
-  }
-  .drawer-overlay.open { display: block; }
-  .drawer {
-    position: fixed;
-    top: 0; left: 0; bottom: 0;
-    width: 270px;
-    max-width: 82vw;
-    background: linear-gradient(180deg, #0d1026 0%, #090b1a 100%);
-    border-right: 1px solid rgba(139, 92, 246, 0.22);
-    padding: 18px 14px;
-    z-index: 55;
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-    transform: translateX(-100%);
-    transition: transform .22s ease-out;
-  }
-  .drawer.open { transform: translateX(0); }
-
-  /* Mobile Bottom Nav Dock */
-  .bottom-nav {
-    position: fixed;
-    bottom: 0; left: 0; right: 0;
-    height: 66px;
-    background: rgba(9, 11, 26, 0.94);
-    backdrop-filter: blur(18px);
-    border-top: 1px solid rgba(139, 92, 246, 0.22);
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    z-index: 40;
-  }
-  @media (min-width: 1024px) {
-    .bottom-nav { display: none; }
-  }
-  .bnav-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    font-size: 10px;
-    font-weight: 600;
-    color: #94a3b8;
-  }
-  .bnav-item.active { color: #a78bfa; }
-
-  .footer {
-    margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px solid rgba(255,255,255,0.07);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 11px;
-    color: #64748b;
-  }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>PR.SOCIAL Manager</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+          colors: {
+            midnight: {
+              950: '#090b1a',
+              900: '#0e1128',
+              850: '#121633',
+              800: '#161b3c',
+              700: '#1f2550',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      background-color: #090b1a;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+    .app-bg {
+      background:
+        radial-gradient(ellipse 80% 50% at 80% -10%, rgba(124, 58, 237, 0.22), transparent 60%),
+        radial-gradient(ellipse 60% 45% at 15% 15%, rgba(59, 130, 246, 0.14), transparent 55%),
+        #090b1a;
+    }
+    .card-panel {
+      background: linear-gradient(180deg, rgba(22, 27, 60, 0.92) 0%, rgba(16, 20, 46, 0.96) 100%);
+      border: 1px solid rgba(139, 92, 246, 0.18);
+      box-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.6);
+    }
+    .sidebar-panel {
+      background: linear-gradient(180deg, #0d1026 0%, #0a0c1e 100%);
+      border-right: 1px solid rgba(139, 92, 246, 0.15);
+    }
+    .kpi-blue { background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 48%, #3730a3 100%); box-shadow: 0 10px 26px -10px rgba(37, 99, 235, 0.65); }
+    .kpi-green { background: linear-gradient(135deg, #10b981 0%, #059669 52%, #047857 100%); box-shadow: 0 10px 26px -10px rgba(16, 185, 129, 0.65); }
+    .kpi-purple { background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 52%, #5b21b6 100%); box-shadow: 0 10px 26px -10px rgba(124, 58, 237, 0.65); }
+    .kpi-gold { background: linear-gradient(135deg, #f59e0b 0%, #d97706 58%, #b45309 100%); box-shadow: 0 10px 26px -10px rgba(245, 158, 11, 0.6); }
+    .btn-primary {
+      background: linear-gradient(90deg, #7c3aed 0%, #6366f1 100%);
+      box-shadow: 0 8px 22px -6px rgba(124, 58, 237, 0.7);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-primary:active { transform: scale(0.98); }
+    .nav-active {
+      background: linear-gradient(90deg, #7c3aed 0%, #6366f1 100%);
+      box-shadow: 0 6px 18px -6px rgba(124, 58, 237, 0.75);
+      color: #ffffff;
+    }
+    .promo-card {
+      background: linear-gradient(160deg, #6d28d9 0%, #4c1d95 55%, #312e81 100%);
+      border: 1px solid rgba(196, 181, 253, 0.25);
+    }
+    .ig-badge {
+      background: radial-gradient(circle at 30% 107%, #fdf497 0%, #fdf497 5%, #fd5949 45%, #d6249f 60%, #285AEB 90%);
+    }
+    .ig-login-btn {
+      background: linear-gradient(110deg, #833ab4, #c13584, #e1306c, #f77737);
+      box-shadow: 0 10px 24px -8px rgba(193, 53, 132, 0.55);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .ig-login-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .money-art {
+      mix-blend-mode: lighten;
+      filter: drop-shadow(0 8px 18px rgba(245, 158, 11, 0.25));
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-up { animation: fadeUp 0.22s ease-out; }
+    .pb-mob { padding-bottom: 5.75rem; }
+    @media (min-width: 1024px) { .pb-mob { padding-bottom: 2rem; } }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(139, 92, 246, 0.3); border-radius: 999px; }
+  </style>
 </head>
-<body>
+<body class="app-bg min-h-screen text-slate-100">
 
 {% if show_shell %}
-<div class="drawer-overlay" id="drawerOverlay"></div>
-<aside class="drawer" id="mobileDrawer">
-  <div style="display:flex;align-items:center;justify-content:space-between;">
-    <div class="brand-row">
-      <div class="brand-icon">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="white">
-          <rect x="3" y="12" width="4" height="9" rx="1.5"/>
-          <rect x="10" y="7" width="4" height="14" rx="1.5"/>
-          <rect x="17" y="3" width="4" height="18" rx="1.5"/>
-        </svg>
+  <!-- Mobile Drawer Overlay -->
+  <div id="drawer-overlay" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm lg:hidden"></div>
+
+  <!-- Slide-over Mobile Drawer -->
+  <aside id="mobile-drawer" class="fixed top-0 left-0 bottom-0 z-[55] w-72 max-w-[82vw] sidebar-panel flex flex-col transform -translate-x-full transition-transform duration-200 ease-out lg:hidden">
+    <div class="px-5 pt-5 pb-4 flex items-center justify-between border-b border-violet-500/15">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-violet-600/35">
+          <svg viewBox="0 0 24 24" class="w-5 h-5 text-white" fill="currentColor">
+            <rect x="3" y="12" width="4" height="9" rx="1.5" />
+            <rect x="10" y="7" width="4" height="14" rx="1.5" />
+            <rect x="17" y="3" width="4" height="18" rx="1.5" />
+          </svg>
+        </div>
+        <div>
+          <div class="text-sm font-extrabold leading-tight tracking-tight text-white">PR.SOCIAL</div>
+          <div class="text-[11px] text-violet-300/80 font-medium leading-tight">Manager</div>
+        </div>
       </div>
-      <div>
-        <div class="brand-title">PR.SOCIAL</div>
-        <div class="brand-sub">Manager</div>
-      </div>
-    </div>
-    <button type="button" id="drawerClose" class="hamburger" style="display:flex;" aria-label="Tutup menu">
-      <i data-lucide="x" style="width:18px;height:18px;"></i>
-    </button>
-  </div>
-
-  <div class="profile-box">
-    <div class="avatar-ring"><div class="avatar-inner">{{ user_initial }}</div></div>
-    <div class="profile-name">{{ user_email }}</div>
-    <div class="profile-online"><span class="dot-green"></span> Online</div>
-  </div>
-
-  <nav class="nav-list">
-    <a href="{{ url_for('dashboard') }}" class="nav-link {% if active == 'dashboard' %}active{% endif %}">
-      <i data-lucide="home" style="width:17px;height:17px;"></i> Dashboard
-    </a>
-    <a href="{{ url_for('instagram') }}" class="nav-link {% if active == 'instagram' %}active{% endif %}">
-      <i data-lucide="instagram" style="width:17px;height:17px;"></i> Akun Instagram
-    </a>
-    <a href="{{ url_for('services') }}" class="nav-link {% if active == 'services' %}active{% endif %}">
-      <i data-lucide="layers" style="width:17px;height:17px;"></i> Layanan & Reward
-    </a>
-    <a href="{{ url_for('connect') }}" class="nav-link {% if active == 'connect' %}active{% endif %}">
-      <i data-lucide="plug-zap" style="width:17px;height:17px;"></i> Hubungkan API
-    </a>
-  </nav>
-
-  <a href="{{ url_for('logout') }}" class="logout-side">
-    <i data-lucide="log-out" style="width:16px;height:16px;"></i> Keluar
-  </a>
-
-  <div class="promo-box">
-    <div style="font-size:22px;margin-bottom:4px;">🏆</div>
-    <div class="promo-title">Kerja Hari Ini<br>Dapatkan Reward!</div>
-    <div class="promo-desc">Pantau layanan nyata & reward dalam USD.</div>
-  </div>
-</aside>
-
-<div class="app-shell">
-  <aside class="sidebar">
-    <div class="brand-row">
-      <div class="brand-icon">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="white">
-          <rect x="3" y="12" width="4" height="9" rx="1.5"/>
-          <rect x="10" y="7" width="4" height="14" rx="1.5"/>
-          <rect x="17" y="3" width="4" height="18" rx="1.5"/>
-        </svg>
-      </div>
-      <div>
-        <div class="brand-title">PR.SOCIAL</div>
-        <div class="brand-sub">Manager</div>
-      </div>
+      <button id="drawer-close" type="button" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors" aria-label="Tutup menu">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
     </div>
 
-    <div class="profile-box">
-      <div class="avatar-ring"><div class="avatar-inner">{{ user_initial }}</div></div>
-      <div class="profile-name">{{ user_email }}</div>
-      <div class="profile-online"><span class="dot-green"></span> Online</div>
-    </div>
-
-    <nav class="nav-list">
-      <a href="{{ url_for('dashboard') }}" class="nav-link {% if active == 'dashboard' %}active{% endif %}">
-        <i data-lucide="home" style="width:17px;height:17px;"></i> Dashboard
-      </a>
-      <a href="{{ url_for('instagram') }}" class="nav-link {% if active == 'instagram' %}active{% endif %}">
-        <i data-lucide="instagram" style="width:17px;height:17px;"></i> Akun Instagram
-      </a>
-      <a href="{{ url_for('services') }}" class="nav-link {% if active == 'services' %}active{% endif %}">
-        <i data-lucide="layers" style="width:17px;height:17px;"></i> Layanan & Reward
-      </a>
-      <a href="{{ url_for('connect') }}" class="nav-link {% if active == 'connect' %}active{% endif %}">
-        <i data-lucide="plug-zap" style="width:17px;height:17px;"></i> Hubungkan API
-      </a>
-    </nav>
-
-    <a href="{{ url_for('logout') }}" class="logout-side">
-      <i data-lucide="log-out" style="width:16px;height:16px;"></i> Keluar
-    </a>
-
-    <div class="promo-box">
-      <div style="font-size:22px;margin-bottom:4px;">🏆</div>
-      <div class="promo-title">Kerja Hari Ini<br>Dapatkan Reward!</div>
-      <div class="promo-desc">Pantau layanan nyata & reward dalam USD.</div>
-    </div>
-  </aside>
-
-  <div class="main-col">
-    <header class="topbar">
-      <div class="topbar-left">
-        <button type="button" id="drawerOpen" class="hamburger" aria-label="Buka menu">
-          <i data-lucide="menu" style="width:19px;height:19px;"></i>
-        </button>
-        <div class="brand-row topbar-brand-mobile">
-          <div class="brand-icon" style="width:32px;height:32px;border-radius:9px;">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="white">
-              <rect x="3" y="12" width="4" height="9" rx="1.5"/>
-              <rect x="10" y="7" width="4" height="14" rx="1.5"/>
-              <rect x="17" y="3" width="4" height="18" rx="1.5"/>
-            </svg>
-          </div>
-          <div>
-            <div class="brand-title" style="font-size:14px;">PR.SOCIAL</div>
-            <div class="brand-sub" style="font-size:10px;">Manager</div>
-          </div>
+    <div class="flex-1 flex flex-col overflow-y-auto px-3 py-4">
+      <div class="flex flex-col items-center text-center pt-2 pb-4 mb-3 border-b border-violet-500/15">
+        <div class="w-16 h-16 rounded-full p-0.5 bg-gradient-to-tr from-violet-500 to-blue-500 shadow-lg shadow-violet-600/30">
+          <img src="{{ url_for('asset_avatar') }}" alt="Avatar" class="w-full h-full rounded-full object-cover" />
+        </div>
+        <div class="text-sm font-bold text-white mt-2.5 truncate max-w-full px-2">{{ user_short }}</div>
+        <div class="flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium mt-0.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span>Online</span>
         </div>
       </div>
 
-      <a href="{{ url_for('connect') }}" class="user-pill">
-        <span class="user-pill-dot">{{ user_initial }}</span>
-        <span class="user-pill-text">{{ user_short }}</span>
-      </a>
-    </header>
+      <nav class="space-y-1 flex-1">
+        <a href="{{ url_for('dashboard') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'dashboard' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+          <i data-lucide="home" class="w-4 h-4 shrink-0"></i><span>Dashboard</span>
+        </a>
+        <a href="{{ url_for('instagram') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'instagram' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+          <i data-lucide="instagram" class="w-4 h-4 shrink-0"></i><span>Akun Instagram</span>
+        </a>
+        <a href="{{ url_for('services') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'services' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+          <i data-lucide="layers" class="w-4 h-4 shrink-0"></i><span>Layanan & Reward</span>
+        </a>
+        <a href="{{ url_for('connect') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'connect' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+          <i data-lucide="plug-zap" class="w-4 h-4 shrink-0"></i><span>Hubungkan API</span>
+        </a>
+      </nav>
 
-    <main class="content">
+      <a href="{{ url_for('logout') }}" class="mt-4 w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-300 border border-white/15 hover:bg-rose-500/15 hover:border-rose-500/35 hover:text-rose-200 transition-colors">
+        <i data-lucide="log-out" class="w-4 h-4"></i><span>Keluar</span>
+      </a>
+
+      <div class="promo-card rounded-2xl p-4 mt-4 text-center">
+        <div class="text-2xl mb-1">🏆</div>
+        <div class="text-xs font-extrabold text-white leading-snug">Kerja Hari Ini<br/>Dapatkan Reward!</div>
+        <p class="text-[10px] text-violet-100/80 mt-1.5 leading-relaxed">Like & Follow mudah,<br/>Reward nyata dalam USD</p>
+        <div class="text-2xl mt-2">🚀</div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="min-h-screen flex">
+    <!-- Desktop Sidebar -->
+    <aside class="hidden lg:flex flex-col w-60 shrink-0 sidebar-panel sticky top-0 h-screen">
+      <div class="px-5 py-5 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-violet-600/35 shrink-0">
+          <svg viewBox="0 0 24 24" class="w-5 h-5 text-white" fill="currentColor">
+            <rect x="3" y="12" width="4" height="9" rx="1.5" />
+            <rect x="10" y="7" width="4" height="14" rx="1.5" />
+            <rect x="17" y="3" width="4" height="18" rx="1.5" />
+          </svg>
+        </div>
+        <div>
+          <div class="text-base font-extrabold leading-tight tracking-tight text-white">PR.SOCIAL</div>
+          <div class="text-xs text-violet-300/80 font-medium leading-tight">Manager</div>
+        </div>
+      </div>
+
+      <div class="flex-1 flex flex-col overflow-y-auto px-3 pb-4">
+        <div class="flex flex-col items-center text-center pt-2 pb-4 mb-3 border-b border-violet-500/15">
+          <div class="w-16 h-16 rounded-full p-0.5 bg-gradient-to-tr from-violet-500 to-blue-500 shadow-lg shadow-violet-600/30">
+            <img src="{{ url_for('asset_avatar') }}" alt="Avatar" class="w-full h-full rounded-full object-cover" />
+          </div>
+          <div class="text-sm font-bold text-white mt-2.5 truncate max-w-full px-2">{{ user_short }}</div>
+          <div class="flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium mt-0.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span>Online</span>
+          </div>
+        </div>
+
+        <nav class="space-y-1 flex-1">
+          <a href="{{ url_for('dashboard') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'dashboard' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+            <i data-lucide="home" class="w-4 h-4 shrink-0"></i><span>Dashboard</span>
+          </a>
+          <a href="{{ url_for('instagram') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'instagram' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+            <i data-lucide="instagram" class="w-4 h-4 shrink-0"></i><span>Akun Instagram</span>
+          </a>
+          <a href="{{ url_for('services') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'services' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+            <i data-lucide="layers" class="w-4 h-4 shrink-0"></i><span>Layanan & Reward</span>
+          </a>
+          <a href="{{ url_for('connect') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'connect' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+            <i data-lucide="plug-zap" class="w-4 h-4 shrink-0"></i><span>Hubungkan API</span>
+          </a>
+        </nav>
+
+        <a href="{{ url_for('logout') }}" class="mt-4 w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-300 border border-white/15 hover:bg-rose-500/15 hover:border-rose-500/35 hover:text-rose-200 transition-colors">
+          <i data-lucide="log-out" class="w-4 h-4"></i><span>Keluar</span>
+        </a>
+
+        <div class="promo-card rounded-2xl p-4 mt-4 text-center">
+          <div class="text-2xl mb-1">🏆</div>
+          <div class="text-xs font-extrabold text-white leading-snug">Kerja Hari Ini<br/>Dapatkan Reward!</div>
+          <p class="text-[10px] text-violet-100/80 mt-1.5 leading-relaxed">Like & Follow mudah,<br/>Reward nyata dalam USD</p>
+          <div class="text-2xl mt-2">🚀</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="sticky top-0 z-30 h-16 px-4 sm:px-6 flex items-center justify-between gap-3 bg-midnight-950/80 backdrop-blur-lg border-b border-violet-500/15">
+        <div class="flex items-center gap-2.5 min-width-0">
+          <button id="drawer-open" type="button" class="lg:hidden p-2 -ml-1 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition-colors" aria-label="Buka menu">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div class="flex items-center gap-2 lg:hidden">
+            <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shrink-0">
+              <svg viewBox="0 0 24 24" class="w-4 h-4 text-white" fill="currentColor">
+                <rect x="3" y="12" width="4" height="9" rx="1.5" />
+                <rect x="10" y="7" width="4" height="14" rx="1.5" />
+                <rect x="17" y="3" width="4" height="18" rx="1.5" />
+              </svg>
+            </div>
+            <div>
+              <div class="text-sm font-extrabold leading-none text-white">PR.SOCIAL</div>
+              <div class="text-[10px] text-violet-300/80 font-medium leading-tight">Manager</div>
+            </div>
+          </div>
+          <div class="hidden lg:flex items-center gap-2 text-xs text-slate-400">
+            <span class="px-2.5 py-1 rounded-full bg-violet-500/10 border border-violet-500/20 text-violet-300 font-medium">
+              Dashboard Pemantauan Layanan
+            </span>
+          </div>
+        </div>
+
+        <a href="{{ url_for('connect') }}" class="flex items-center gap-2 pl-1.5 pr-2.5 sm:pr-3 py-1 rounded-full bg-midnight-800/90 border border-violet-500/25 hover:border-violet-400/50 transition-colors shrink-0">
+          <img src="{{ url_for('asset_avatar') }}" alt="Avatar" class="w-7 h-7 rounded-full object-cover ring-1 ring-violet-400/40" />
+          <span class="hidden sm:inline text-xs font-semibold text-white max-w-[140px] truncate">{{ user_short }}</span>
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 hidden sm:inline"></i>
+        </a>
+      </header>
+
+      <main class="flex-1 px-4 sm:px-6 pt-5 sm:pt-6 pb-mob max-w-6xl w-full mx-auto space-y-5 fade-up">
+        {% for message in messages %}
+        <div class="rounded-2xl border border-violet-500/35 bg-violet-600/15 px-4 py-3 text-xs sm:text-sm font-medium text-violet-100 flex items-center gap-2.5">
+          <i data-lucide="info" class="w-4 h-4 text-violet-300 shrink-0"></i>
+          <span>{{ message }}</span>
+        </div>
+        {% endfor %}
+
+        {{ body }}
+
+        <footer class="pt-4 pb-2 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500">
+          <div class="flex items-center gap-2">
+            <span class="w-4 h-4 rounded bg-violet-600/30 text-violet-300 flex items-center justify-center font-bold text-[9px]">PR</span>
+            <span>PR.SOCIAL Manager v1.0.0</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span>Powered by PR.SOCIAL • Secure with Supabase</span>
+            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+          </div>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Dock -->
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 px-2 bg-midnight-950/92 backdrop-blur-xl border-t border-violet-500/20">
+    <div class="grid grid-cols-5 h-full max-w-md mx-auto">
+      <a href="{{ url_for('dashboard') }}" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold {% if active == 'dashboard' %}text-violet-400{% else %}text-slate-400{% endif %}">
+        <i data-lucide="home" class="w-5 h-5"></i><span>Dashboard</span>
+      </a>
+      <a href="{{ url_for('instagram') }}" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold {% if active == 'instagram' %}text-violet-400{% else %}text-slate-400{% endif %}">
+        <i data-lucide="instagram" class="w-5 h-5"></i><span>Akun</span>
+      </a>
+      <a href="{{ url_for('services') }}" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold {% if active == 'services' %}text-violet-400{% else %}text-slate-400{% endif %}">
+        <i data-lucide="layers" class="w-5 h-5"></i><span>Layanan</span>
+      </a>
+      <a href="{{ url_for('connect') }}" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold {% if active == 'connect' %}text-violet-400{% else %}text-slate-400{% endif %}">
+        <i data-lucide="plug-zap" class="w-5 h-5"></i><span>API</span>
+      </a>
+      <button id="dock-menu-btn" type="button" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-400">
+        <i data-lucide="grid-2x2" class="w-5 h-5"></i><span>Menu</span>
+      </button>
+    </div>
+  </nav>
+
+{% else %}
+  <!-- AUTH LAYOUT (LOGIN / REGISTER) -->
+  <div class="min-h-screen flex items-center justify-center p-4">
+    <div class="card-panel rounded-3xl max-w-sm w-full p-6 sm:p-7 fade-up">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-violet-600/35">
+          <svg viewBox="0 0 24 24" class="w-6 h-6 text-white" fill="currentColor">
+            <rect x="3" y="12" width="4" height="9" rx="1.5" />
+            <rect x="10" y="7" width="4" height="14" rx="1.5" />
+            <rect x="17" y="3" width="4" height="18" rx="1.5" />
+          </svg>
+        </div>
+        <div>
+          <div class="text-lg font-extrabold text-white leading-tight">PR.SOCIAL</div>
+          <div class="text-xs text-violet-300/80 font-medium">Manager Dashboard</div>
+        </div>
+      </div>
+
       {% for message in messages %}
-      <div class="alert">
-        <i data-lucide="info" style="width:16px;height:16px;color:#c4b5fd;flex-shrink:0;"></i>
-        <span>{{ message }}</span>
+      <div class="mb-4 rounded-xl border border-violet-500/35 bg-violet-600/15 px-3.5 py-2.5 text-xs font-medium text-violet-100">
+        {{ message }}
       </div>
       {% endfor %}
 
       {{ body }}
-
-      <div class="footer">
-        <span>PR.SOCIAL Manager v1.0.0</span>
-        <span style="display:inline-flex;align-items:center;gap:5px;">
-          Powered by PR.SOCIAL • Secure with Supabase
-          <i data-lucide="shield-check" style="width:14px;height:14px;color:#10b981;"></i>
-        </span>
-      </div>
-    </main>
-  </div>
-</div>
-
-<nav class="bottom-nav">
-  <a href="{{ url_for('dashboard') }}" class="bnav-item {% if active == 'dashboard' %}active{% endif %}">
-    <i data-lucide="home" style="width:19px;height:19px;"></i>
-    <span>Dashboard</span>
-  </a>
-  <a href="{{ url_for('instagram') }}" class="bnav-item {% if active == 'instagram' %}active{% endif %}">
-    <i data-lucide="instagram" style="width:19px;height:19px;"></i>
-    <span>Akun</span>
-  </a>
-  <a href="{{ url_for('services') }}" class="bnav-item {% if active == 'services' %}active{% endif %}">
-    <i data-lucide="layers" style="width:19px;height:19px;"></i>
-    <span>Layanan</span>
-  </a>
-  <a href="{{ url_for('connect') }}" class="bnav-item {% if active == 'connect' %}active{% endif %}">
-    <i data-lucide="plug-zap" style="width:19px;height:19px;"></i>
-    <span>API</span>
-  </a>
-</nav>
-
-{% else %}
-<div class="auth-wrap">
-  <div class="auth-card">
-    <div class="brand-row" style="margin-bottom:22px;">
-      <div class="brand-icon">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="white">
-          <rect x="3" y="12" width="4" height="9" rx="1.5"/>
-          <rect x="10" y="7" width="4" height="14" rx="1.5"/>
-          <rect x="17" y="3" width="4" height="18" rx="1.5"/>
-        </svg>
-      </div>
-      <div>
-        <div class="brand-title">PR.SOCIAL Manager</div>
-        <div class="brand-sub">Dashboard pemantauan layanan</div>
-      </div>
     </div>
-
-    {% for message in messages %}
-    <div class="alert">
-      <i data-lucide="info" style="width:16px;height:16px;color:#c4b5fd;flex-shrink:0;"></i>
-      <span>{{ message }}</span>
-    </div>
-    {% endfor %}
-
-    {{ body }}
   </div>
-</div>
 {% endif %}
 
 <script>
   if (typeof lucide !== 'undefined') lucide.createIcons();
-  const drawer = document.getElementById('mobileDrawer');
-  const overlay = document.getElementById('drawerOverlay');
-  const openBtn = document.getElementById('drawerOpen');
-  const closeBtn = document.getElementById('drawerClose');
-  function closeDrawer() {
-    if (drawer) drawer.classList.remove('open');
-    if (overlay) overlay.classList.remove('open');
+  const drawer = document.getElementById('mobile-drawer');
+  const overlay = document.getElementById('drawer-overlay');
+  const openBtn = document.getElementById('drawer-open');
+  const closeBtn = document.getElementById('drawer-close');
+  const dockMenuBtn = document.getElementById('dock-menu-btn');
+  function openDrawer() {
+    if (!drawer || !overlay) return;
+    overlay.classList.remove('hidden');
+    drawer.classList.remove('-translate-x-full');
   }
-  if (openBtn) openBtn.addEventListener('click', () => {
-    drawer.classList.add('open');
-    overlay.classList.add('open');
-  });
+  function closeDrawer() {
+    if (!drawer || !overlay) return;
+    overlay.classList.add('hidden');
+    drawer.classList.add('-translate-x-full');
+  }
+  if (openBtn) openBtn.addEventListener('click', openDrawer);
+  if (dockMenuBtn) dockMenuBtn.addEventListener('click', openDrawer);
   if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
   if (overlay) overlay.addEventListener('click', closeDrawer);
 </script>
@@ -925,8 +502,7 @@ def page(template, active="", show_shell=True, **context):
 
     user = current_user() or {}
     email = user.get("email", "")
-    user_short = email.split("@")[0] if "@" in email else (email or "Akun")
-    user_initial = (user_short[:2] if user_short else "PR").upper()
+    user_short = email.split("@")[0] if "@" in email else (email or "Pengguna")
 
     body = render_template_string(
         template,
@@ -941,8 +517,7 @@ def page(template, active="", show_shell=True, **context):
         active=active,
         show_shell=show_shell,
         user_email=email,
-        user_short=user_short,
-        user_initial=user_initial
+        user_short=user_short
     )
 
 
@@ -1197,21 +772,29 @@ def get_services(token):
 # ==================================================
 
 LOGIN_PAGE = """
-<h2 style="margin:0 0 4px;font-size:18px;font-weight:800;color:#fff;">Masuk</h2>
-<p class="small" style="margin:0 0 18px;">Masuk ke dashboard akun PR.SOCIAL kamu.</p>
+<h1 class="text-base font-bold text-white">Masuk ke Akun Kamu</h1>
+<p class="text-xs text-slate-400 mt-1 mb-5">Kelola akun Instagram, pantau layanan, dan cek reward USD.</p>
 
-<form method="POST">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label class="field-label">Email</label>
-  <input name="email" type="email" placeholder="nama@email.com" required>
-  <label class="field-label">Password</label>
-  <input name="password" type="password" placeholder="Masukkan password" required>
-  <button type="submit" style="margin-top:14px;">Login Sekarang</button>
+<form method="POST" class="space-y-3.5">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <div>
+    <label for="login-email" class="block text-xs font-medium text-slate-300 mb-1">Email</label>
+    <input id="login-email" name="email" type="email" required placeholder="nama@email.com"
+      class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+  </div>
+  <div>
+    <label for="login-password" class="block text-xs font-medium text-slate-300 mb-1">Password</label>
+    <input id="login-password" name="password" type="password" required placeholder="••••••••"
+      class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+  </div>
+  <button type="submit" class="w-full py-2.5 rounded-xl text-sm font-bold btn-primary text-white mt-1">
+    Masuk Sekarang
+  </button>
 </form>
 
-<p class="small" style="text-align:center;margin-top:16px;">
+<p class="text-xs text-center text-slate-400 mt-5">
   Belum punya akun?
-  <a href="{{ url_for('register') }}" style="font-weight:700;">Daftar di sini</a>
+  <a href="{{ url_for('register') }}" class="text-violet-400 hover:text-violet-300 font-semibold">Daftar di sini</a>
 </p>
 """
 
@@ -1308,21 +891,29 @@ def login():
 # ==================================================
 
 REGISTER_PAGE = """
-<h2 style="margin:0 0 4px;font-size:18px;font-weight:800;color:#fff;">Buat Akun</h2>
-<p class="small" style="margin:0 0 18px;">Daftar untuk mulai mengelola layanan PR.SOCIAL.</p>
+<h1 class="text-base font-bold text-white">Buat Akun Baru</h1>
+<p class="text-xs text-slate-400 mt-1 mb-5">Daftar untuk mulai mengelola layanan PR.SOCIAL kamu.</p>
 
-<form method="POST">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label class="field-label">Email</label>
-  <input name="email" type="email" placeholder="nama@email.com" required>
-  <label class="field-label">Password</label>
-  <input name="password" type="password" placeholder="Minimal 6 karakter" minlength="6" required>
-  <button type="submit" style="margin-top:14px;">Daftar</button>
+<form method="POST" class="space-y-3.5">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <div>
+    <label for="reg-email" class="block text-xs font-medium text-slate-300 mb-1">Email</label>
+    <input id="reg-email" name="email" type="email" required placeholder="nama@email.com"
+      class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+  </div>
+  <div>
+    <label for="reg-password" class="block text-xs font-medium text-slate-300 mb-1">Password</label>
+    <input id="reg-password" name="password" type="password" minlength="6" required placeholder="Minimal 6 karakter"
+      class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+  </div>
+  <button type="submit" class="w-full py-2.5 rounded-xl text-sm font-bold btn-primary text-white mt-1">
+    Daftar Sekarang
+  </button>
 </form>
 
-<p class="small" style="text-align:center;margin-top:16px;">
+<p class="text-xs text-center text-slate-400 mt-5">
   Sudah punya akun?
-  <a href="{{ url_for('login') }}" style="font-weight:700;">Login</a>
+  <a href="{{ url_for('login') }}" class="text-violet-400 hover:text-violet-300 font-semibold">Login di sini</a>
 </p>
 """
 
@@ -1410,164 +1001,211 @@ def register():
 # ==================================================
 
 DASHBOARD_PAGE = """
-<h1 class="page-heading">Selamat Datang, {{ short_name }}! 👋</h1>
-<p class="page-sub">Kelola akun Instagram, pantau layanan, dan cek reward USD dari PR.SOCIAL.</p>
+<!-- Greeting -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+  <div>
+    <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+      Selamat Datang, {{ short_name }}! 👋
+    </h1>
+    <p class="text-xs sm:text-sm text-slate-400 mt-1">
+      Kelola akun, pantau layanan, dan cek reward nyata dari PR.SOCIAL.
+    </p>
+  </div>
+  {% if connected %}
+  <div class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 rounded-full self-start sm:self-auto">
+    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+    <span>Token API Tersimpan</span>
+  </div>
+  {% else %}
+  <a href="{{ url_for('connect') }}" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300 bg-amber-500/10 border border-amber-500/25 px-3 py-1 rounded-full self-start sm:self-auto hover:bg-amber-500/20">
+    <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+    <span>Hubungkan Token API →</span>
+  </a>
+  {% endif %}
+</div>
 
-<!-- 4 Gradient KPI Cards -->
-<div class="kpi-grid">
-  <a href="{{ url_for('instagram') }}" class="kpi kpi-blue">
-    <div class="kpi-icon"><i data-lucide="instagram" style="width:20px;height:20px;"></i></div>
-    <div style="min-width:0;">
-      <div class="kpi-label">Akun Instagram</div>
-      <div class="kpi-val">{{ accounts|length }}</div>
-      <div class="kpi-sub">Dari maks 10</div>
+<!-- 4 Gradient KPI Cards (2x2 on mobile, 4 cols on desktop) -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+  <a href="{{ url_for('instagram') }}" class="kpi-blue rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
+    <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0">
+      <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg ig-badge flex items-center justify-center text-white shadow">
+        <i data-lucide="instagram" class="w-4 h-4"></i>
+      </div>
+    </div>
+    <div class="min-w-0">
+      <div class="text-[11px] sm:text-xs font-medium text-blue-100 truncate">Akun Instagram</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">{{ accounts|length }}</div>
+      <div class="text-[10px] sm:text-[11px] text-blue-100/80">Maks 10 akun</div>
     </div>
   </a>
 
-  <a href="{{ url_for('connect') }}" class="kpi kpi-green">
-    <div class="kpi-icon"><i data-lucide="shield-check" style="width:20px;height:20px;"></i></div>
-    <div style="min-width:0;">
-      <div class="kpi-label">Koneksi API</div>
-      <div class="kpi-val">{{ 'Aktif' if connected else 'Belum' }}</div>
-      <div class="kpi-sub">{{ 'Token tersimpan' if connected else 'Perlu token' }}</div>
+  <a href="{{ url_for('connect') }}" class="kpi-green rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
+    <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white">
+      <i data-lucide="check" class="w-5 h-5 sm:w-6 sm:h-6 stroke-[3]"></i>
+    </div>
+    <div class="min-width-0">
+      <div class="text-[11px] sm:text-xs font-medium text-emerald-50 truncate">Koneksi API</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">{{ 'Aktif' if connected else 'Belum' }}</div>
+      <div class="text-[10px] sm:text-[11px] text-emerald-50/90">{{ 'Terenkripsi' if connected else 'Perlu token' }}</div>
     </div>
   </a>
 
-  <a href="{{ url_for('services') }}" class="kpi kpi-purple">
-    <div class="kpi-icon"><i data-lucide="clock" style="width:20px;height:20px;"></i></div>
-    <div style="min-width:0;">
-      <div class="kpi-label">Tugas Selesai</div>
-      <div class="kpi-val">—</div>
-      <div class="kpi-sub">Belum tercatat</div>
+  <a href="{{ url_for('services') }}" class="kpi-purple rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
+    <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white">
+      <i data-lucide="clock" class="w-5 h-5 sm:w-6 sm:h-6"></i>
+    </div>
+    <div class="min-w-0">
+      <div class="text-[11px] sm:text-xs font-medium text-violet-100 truncate">Tugas Pending</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">—</div>
+      <div class="text-[10px] sm:text-[11px] text-violet-100/80">Belum tercatat</div>
     </div>
   </a>
 
-  <a href="{{ url_for('services') }}" class="kpi kpi-gold">
-    <div class="kpi-icon"><i data-lucide="star" style="width:20px;height:20px;"></i></div>
-    <div style="min-width:0;">
-      <div class="kpi-label">Total Reward</div>
-      <div class="kpi-val">—</div>
-      <div class="kpi-sub">USD nyata</div>
+  <a href="{{ url_for('services') }}" class="kpi-gold rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
+    <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white">
+      <i data-lucide="star" class="w-5 h-5 sm:w-6 sm:h-6 fill-white"></i>
+    </div>
+    <div class="min-w-0">
+      <div class="text-[11px] sm:text-xs font-medium text-amber-50 truncate">Total Reward</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight truncate">—</div>
+      <div class="text-[10px] sm:text-[11px] text-amber-50/90 truncate">Data asli API</div>
     </div>
   </a>
 </div>
 
-<!-- Koneksi & Akses Cepat Layanan -->
-<div class="card">
-  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+<!-- HERO CARD: Eksekusi & Koneksi PR.SOCIAL -->
+<div class="card-panel rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-4">
+  <div class="flex items-start justify-between gap-3">
     <div>
-      <h2 class="card-title"><span>⚡</span> Koneksi & Layanan PR.SOCIAL</h2>
-      <p class="small" style="margin:4px 0 0;">Periksa daftar layanan aktif beserta reward USD langsung dari API PR.SOCIAL.</p>
+      <h2 class="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
+        <span>⚡</span>
+        <span>Koneksi & Layanan PR.SOCIAL</span>
+      </h2>
+      <p class="text-xs text-slate-400 mt-1">Lihat katalog layanan Like, Follow, atau lainnya beserta reward USD langsung dari API PR.SOCIAL.</p>
     </div>
     {% if connected %}
-    <span class="pill pill-green"><span class="dot-green"></span> Token Tersimpan</span>
+    <span class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shrink-0">
+      <span>Terhubung</span>
+      <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+    </span>
     {% else %}
-    <span class="pill pill-amber">Token Belum Terhubung</span>
+    <span class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-300 shrink-0">
+      <span>Perlu Token</span>
+    </span>
     {% endif %}
   </div>
 
-  <div class="exec-status-box">
+  <div class="rounded-2xl bg-midnight-950/75 border border-violet-500/20 p-4">
     {% if connected %}
-    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-      <div>
-        <div style="font-size:13px;font-weight:700;color:#34d399;">● Token API berhasil tersimpan & terenkripsi</div>
-        <div class="small" style="margin-top:3px;">Kamu bisa membuka katalog layanan untuk melihat reward USD terbaru.</div>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="space-y-1">
+        <div class="text-sm font-bold text-emerald-400 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          Token berhasil tersimpan &amp; terenkripsi
+        </div>
+        <p class="text-xs text-slate-400">Dashboard siap mengambil daftar layanan dan reward USD terbaru dari API PR.SOCIAL.</p>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a href="{{ url_for('services') }}" class="btn btn-sm">
-          <i data-lucide="layers" style="width:15px;height:15px;"></i>
-          Lihat Layanan & Reward
+      <div class="flex flex-wrap gap-2 shrink-0">
+        <a href="{{ url_for('services') }}" class="btn-primary px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2">
+          <i data-lucide="play" class="w-4 h-4 fill-white"></i>
+          <span>Lihat Layanan &amp; Reward</span>
         </a>
-        <a href="{{ url_for('connect') }}" class="btn btn-secondary btn-sm">
-          Kelola Token
+        <a href="{{ url_for('connect') }}" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-white/15 text-slate-200 hover:bg-white/5 inline-flex items-center gap-2">
+          <i data-lucide="plug-zap" class="w-4 h-4"></i>
+          <span>Ganti Token</span>
         </a>
       </div>
     </div>
     {% else %}
-    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-      <div>
-        <div style="font-size:13px;font-weight:700;color:#fbbf24;">Belum ada token PR.SOCIAL yang tersimpan</div>
-        <div class="small" style="margin-top:3px;">Hubungkan token API kamu terlebih dahulu untuk memuat daftar layanan.</div>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="space-y-1">
+        <div class="text-sm font-bold text-amber-300">Belum ada token PR.SOCIAL yang tersimpan</div>
+        <p class="text-xs text-slate-400">Masukkan token API kamu agar dashboard bisa memeriksa dan menampilkan layanan PR.SOCIAL.</p>
       </div>
-      <a href="{{ url_for('connect') }}" class="btn btn-sm">
-        <i data-lucide="plug-zap" style="width:15px;height:15px;"></i>
-        Hubungkan Token Sekarang
+      <a href="{{ url_for('connect') }}" class="btn-primary px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white inline-flex items-center justify-center gap-2 shrink-0">
+        <i data-lucide="plug-zap" class="w-4 h-4"></i>
+        <span>Hubungkan Token Sekarang</span>
       </a>
     </div>
     {% endif %}
   </div>
 </div>
 
-<!-- Middle Two Columns: Akun Instagram & Reward -->
-<div class="grid-2">
-  <div class="card">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-      <h3 class="card-title"><i data-lucide="instagram" style="width:16px;height:16px;color:#a78bfa;"></i> Akun Instagram Anda</h3>
-      <a href="{{ url_for('instagram') }}" style="font-size:12px;font-weight:600;">Lihat Semua →</a>
+<!-- Middle Two-Column Row -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+  <!-- Akun Instagram Anda (7 cols) -->
+  <div class="lg:col-span-7 card-panel rounded-2xl sm:rounded-3xl p-4 sm:p-5 flex flex-col">
+    <div class="flex items-center justify-between mb-3.5">
+      <h3 class="text-sm sm:text-base font-bold text-white">Akun Instagram Anda</h3>
+      <a href="{{ url_for('instagram') }}" class="text-xs font-semibold text-violet-400 hover:text-violet-300 flex items-center gap-1">
+        <span>Lihat Semua</span>
+        <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+      </a>
     </div>
 
     {% if accounts %}
+    <div class="space-y-2.5 flex-1">
       {% for account in accounts[:4] %}
-      <div class="ig-row">
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-          <div class="ig-icon"><i data-lucide="instagram" style="width:16px;height:16px;"></i></div>
-          <span style="font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">@{{ account.instagram_username }}</span>
+      <a href="{{ account.profile_url }}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/5 hover:border-violet-500/30 transition-colors">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-8 h-8 rounded-lg ig-badge flex items-center justify-center text-white shrink-0">
+            <i data-lucide="instagram" class="w-4 h-4"></i>
+          </div>
+          <span class="text-xs sm:text-sm font-semibold text-white truncate">@{{ account.instagram_username }}</span>
         </div>
-        <span class="pill pill-green">Aktif</span>
-      </div>
+        <span class="px-3 py-1 rounded-full text-[11px] font-bold shrink-0 bg-emerald-500/20 text-emerald-400">Aktif</span>
+      </a>
       {% endfor %}
+    </div>
     {% else %}
-      <div class="empty-box" style="margin-top:10px;">
-        <p class="small" style="margin:0 0 10px;">Belum ada akun Instagram yang ditambahkan.</p>
-        <a href="{{ url_for('instagram') }}" class="btn btn-sm">+ Tambah Akun</a>
-      </div>
+    <div class="flex-1 flex flex-col items-center justify-center text-center py-6 px-4 rounded-2xl border border-dashed border-violet-500/25 bg-midnight-950/40">
+      <p class="text-xs text-slate-400 mb-3">Belum ada akun Instagram yang ditambahkan.</p>
+      <a href="{{ url_for('instagram') }}" class="btn-primary px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>Tambah Akun</span>
+      </a>
+    </div>
     {% endif %}
   </div>
 
-  <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-    <div style="min-width:0;">
-      <div class="card-title" style="margin-bottom:10px;">
-        <span style="width:28px;height:28px;border-radius:8px;background:rgba(16,185,129,0.16);color:#34d399;display:inline-flex;align-items:center;justify-content:center;">
-          <i data-lucide="trending-up" style="width:16px;height:16px;"></i>
+  <!-- Reward Hari Ini (5 cols) -->
+  <div class="lg:col-span-5 card-panel rounded-2xl sm:rounded-3xl p-4 sm:p-5 relative overflow-hidden flex items-center justify-between gap-2">
+    <div class="relative z-10 min-w-0">
+      <div class="flex items-center gap-2 text-xs sm:text-sm font-bold text-white mb-2">
+        <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+          <i data-lucide="trending-up" class="w-4 h-4"></i>
         </span>
-        Reward Hari Ini
+        <span>Reward Hari Ini</span>
       </div>
-      <div style="font-size:32px;font-weight:800;color:#fff;line-height:1.1;">—</div>
-      <div class="small" style="margin-top:6px;">Belum ada reward USD tercatat</div>
-      <div class="pill pill-violet" style="margin-top:12px;">Data asli dari API</div>
+      <div class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">—</div>
+      <div class="text-xs text-slate-400 mt-1">Belum ada reward USD tercatat</div>
+      <div class="inline-flex items-center gap-1 mt-3.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-violet-500/15 text-violet-300 border border-violet-500/25">
+        Menunggu data API
+      </div>
     </div>
-    <svg width="86" height="86" viewBox="0 0 100 100" style="flex-shrink:0;" aria-hidden="true">
-      <defs>
-        <linearGradient id="goldBag" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#fde68a"/>
-          <stop offset="55%" stop-color="#f59e0b"/>
-          <stop offset="100%" stop-color="#b45309"/>
-        </linearGradient>
-      </defs>
-      <path d="M36 28 Q50 18 64 28 L59 38 H41 Z" fill="url(#goldBag)"/>
-      <rect x="38" y="34" width="24" height="6" rx="3" fill="#92400e"/>
-      <path d="M40 40 C18 46 16 84 50 86 C84 84 82 46 60 40 Z" fill="url(#goldBag)"/>
-      <text x="50" y="70" text-anchor="middle" font-size="24" font-weight="800" fill="#78350f">$</text>
-      <circle cx="80" cy="24" r="3" fill="#fde047"/>
-      <circle cx="20" cy="34" r="2.5" fill="#fde047"/>
-    </svg>
+    <img src="{{ url_for('asset_reward') }}" alt="Ilustrasi Reward" class="w-28 h-28 sm:w-36 sm:h-36 object-contain shrink-0 money-art -mr-2" />
   </div>
 </div>
 
 <!-- Status Aktivitas -->
-<div class="card">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-    <h3 class="card-title"><i data-lucide="history" style="width:16px;height:16px;color:#a78bfa;"></i> Status Aktivitas</h3>
-    <span class="pill pill-violet">Menunggu Data</span>
+<div class="card-panel rounded-2xl sm:rounded-3xl p-4 sm:p-5">
+  <div class="flex items-center justify-between mb-3.5">
+    <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+      <i data-lucide="history" class="w-4 h-4 text-violet-400"></i>
+      <span>Status Aktivitas</span>
+    </h3>
+    <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/25">
+      Menunggu Data
+    </span>
   </div>
-  <div class="empty-box">
-    <div style="width:44px;height:44px;border-radius:14px;background:rgba(139,92,246,0.12);color:#a78bfa;display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px;">
-      <i data-lucide="activity" style="width:22px;height:22px;"></i>
+  <div class="flex flex-col items-center justify-center text-center py-9 px-4 rounded-2xl border border-dashed border-violet-500/25 bg-midnight-950/40">
+    <div class="w-12 h-12 rounded-2xl bg-violet-500/15 text-violet-300 flex items-center justify-center mb-3">
+      <i data-lucide="activity" class="w-6 h-6"></i>
     </div>
-    <div style="font-size:14px;font-weight:700;color:#f1f5f9;">
+    <p class="text-xs sm:text-sm font-semibold text-slate-200 max-w-md">
       Riwayat aktivitas belum tersedia karena belum ada data hasil yang tercatat.
-    </div>
-    <p class="small" style="max-width:460px;margin:8px auto 0;">
+    </p>
+    <p class="text-[11px] sm:text-xs text-slate-400 mt-1.5 max-w-md">
       Dashboard tidak membuat angka keberhasilan atau reward palsu.
     </p>
   </div>
@@ -1592,7 +1230,7 @@ def dashboard():
     try:
         accounts = get_instagram_accounts()
     except (requests.RequestException, ValueError, RuntimeError):
-        app.logger.exception("Dashboard Instagram accounts lookup failed.")
+        app.logger.exception("Dashboard Instagram lookup failed.")
         accounts = []
 
     email = current_user().get("email", "")
@@ -1613,22 +1251,29 @@ def dashboard():
 # ==================================================
 
 CONNECT_PAGE = """
-<h1 class="page-heading">Hubungkan PR.SOCIAL</h1>
-<p class="page-sub">Token disimpan di Supabase dalam bentuk terenkripsi (Fernet).</p>
+<div>
+  <h1 class="text-xl sm:text-2xl font-extrabold text-white">Hubungkan PR.SOCIAL</h1>
+  <p class="text-xs sm:text-sm text-slate-400 mt-1">Token disimpan di Supabase dalam bentuk terenkripsi (Fernet).</p>
+</div>
 
-<div class="card" style="max-width:560px;">
-  <form method="POST">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label class="field-label">API Token PR.SOCIAL</label>
-    <input name="api_token" type="password" placeholder="Masukkan API Token PR.SOCIAL" required>
-    <button type="submit">
-      <i data-lucide="shield-check" style="width:16px;height:16px;"></i>
-      Simpan dan Periksa
-    </button>
+<div class="card-panel rounded-2xl sm:rounded-3xl p-5 sm:p-6 max-w-xl">
+  <form method="POST" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <div>
+      <label for="api_token" class="block text-xs font-medium text-slate-300 mb-1.5">API Token PR.SOCIAL</label>
+      <input id="api_token" name="api_token" type="password" placeholder="Masukkan API Token PR.SOCIAL" required
+        class="w-full px-3.5 py-3 rounded-xl text-sm font-mono bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+    </div>
+    <div class="flex flex-wrap gap-2.5 pt-1">
+      <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white inline-flex items-center justify-center gap-2 flex-1 sm:flex-none">
+        <i data-lucide="shield-check" class="w-4 h-4"></i>
+        <span>Simpan dan Periksa</span>
+      </button>
+      <a href="{{ url_for('dashboard') }}" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-white/15 text-slate-300 hover:bg-white/5 inline-flex items-center justify-center">
+        Kembali ke Dashboard
+      </a>
+    </div>
   </form>
-  <a href="{{ url_for('dashboard') }}" class="btn btn-secondary" style="margin-top:10px;">
-    Kembali ke Dashboard
-  </a>
 </div>
 """
 
@@ -1651,7 +1296,6 @@ def connect():
 
             return redirect(url_for("connect"))
 
-        # Periksa token ke PR.SOCIAL
         try:
 
             get_services(token)
@@ -1702,7 +1346,6 @@ def connect():
 
             return redirect(url_for("connect"))
 
-        # Enkripsi token
         try:
 
             encrypted = encrypt_token(token)
@@ -1717,7 +1360,6 @@ def connect():
 
             return redirect(url_for("connect"))
 
-        # Simpan token ke Supabase
         try:
 
             user_id = current_user()["id"]
@@ -1842,35 +1484,37 @@ def connect():
 # ==================================================
 
 SERVICES_PAGE = """
-<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
   <div>
-    <h1 class="page-heading">Layanan PR.SOCIAL</h1>
-    <p class="page-sub" style="margin-bottom:0;">Reward ditampilkan dalam USD sesuai data asli API.</p>
+    <h1 class="text-xl sm:text-2xl font-extrabold text-white">Layanan PR.SOCIAL</h1>
+    <p class="text-xs sm:text-sm text-slate-400 mt-1">Reward ditampilkan dalam USD sesuai data asli API.</p>
   </div>
-  <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">← Dashboard</a>
+  <a href="{{ url_for('dashboard') }}" class="px-4 py-2 rounded-xl text-xs font-semibold border border-white/15 text-slate-300 hover:bg-white/5 self-start sm:self-auto">
+    ← Kembali ke Dashboard
+  </a>
 </div>
 
-<div class="card">
+<div class="card-panel rounded-2xl sm:rounded-3xl p-4 sm:p-5">
   {% if services %}
     <!-- Desktop Table -->
-    <div class="table-wrap srv-desktop">
-      <table>
+    <div class="hidden md:block overflow-x-auto">
+      <table class="w-full text-left text-xs">
         <thead>
-          <tr>
-            <th>ID</th>
-            <th>Layanan</th>
-            <th>Platform</th>
-            <th>Reward USD</th>
-            <th>Tersedia</th>
+          <tr class="border-b border-white/10 text-slate-400">
+            <th class="pb-3 font-medium">ID</th>
+            <th class="pb-3 font-medium">Layanan</th>
+            <th class="pb-3 font-medium">Platform</th>
+            <th class="pb-3 font-medium">Reward USD</th>
+            <th class="pb-3 font-medium text-right">Tersedia</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody class="divide-y divide-white/5">
           {% for item in services %}
-          <tr>
-            <td style="color:#94a3b8;font-family:monospace;">{{ item.get('service_id', '-') }}</td>
-            <td style="font-weight:600;color:#fff;">{{ item.get('name', '-') }}</td>
-            <td><span class="pill pill-violet">{{ item.get('platform', '-') }}</span></td>
-            <td style="font-weight:700;color:#34d399;">
+          <tr class="hover:bg-white/[0.02] transition-colors">
+            <td class="py-3 pr-3 font-mono text-slate-400">{{ item.get('service_id', '-') }}</td>
+            <td class="py-3 pr-3 font-semibold text-white">{{ item.get('name', '-') }}</td>
+            <td class="py-3 pr-3"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/20 text-violet-300">{{ item.get('platform', '-') }}</span></td>
+            <td class="py-3 pr-3 font-bold text-emerald-400">
               {% if item.get('reward') is not none %}
                 ${{ item.get('reward') }}
               {% elif item.get('rate_per_1000') is not none %}
@@ -1879,7 +1523,7 @@ SERVICES_PAGE = """
                 -
               {% endif %}
             </td>
-            <td>{{ item.get('available', '-') }}</td>
+            <td class="py-3 text-right text-slate-300">{{ item.get('available', '-') }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -1887,16 +1531,16 @@ SERVICES_PAGE = """
     </div>
 
     <!-- Mobile Stacked Cards -->
-    <div class="srv-mobile">
+    <div class="md:hidden space-y-2.5">
       {% for item in services %}
-      <div class="srv-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-          <span class="pill pill-violet">{{ item.get('platform', '-') }}</span>
-          <span style="font-size:11px;color:#94a3b8;font-family:monospace;">#{{ item.get('service_id', '-') }}</span>
+      <div class="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/20 text-violet-300">{{ item.get('platform', '-') }}</span>
+          <span class="text-[10px] font-mono text-slate-400">#{{ item.get('service_id', '-') }}</span>
         </div>
-        <div style="font-size:14px;font-weight:700;color:#fff;margin-bottom:8px;">{{ item.get('name', '-') }}</div>
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-          <span style="color:#34d399;font-weight:800;">
+        <div class="text-sm font-bold text-white">{{ item.get('name', '-') }}</div>
+        <div class="flex items-center justify-between text-xs pt-1 border-t border-white/5">
+          <span class="font-extrabold text-emerald-400">
             {% if item.get('reward') is not none %}
               ${{ item.get('reward') }} USD
             {% elif item.get('rate_per_1000') is not none %}
@@ -1905,14 +1549,14 @@ SERVICES_PAGE = """
               -
             {% endif %}
           </span>
-          <span style="color:#94a3b8;">Tersedia: {{ item.get('available', '-') }}</span>
+          <span class="text-slate-400">Tersedia: {{ item.get('available', '-') }}</span>
         </div>
       </div>
       {% endfor %}
     </div>
   {% else %}
-    <div class="empty-box">
-      <p class="small" style="margin:0;">Belum ada layanan yang dikembalikan API.</p>
+    <div class="text-center py-8">
+      <p class="text-xs text-slate-400">Belum ada layanan yang dikembalikan API.</p>
     </div>
   {% endif %}
 </div>
@@ -1988,14 +1632,21 @@ def logout():
     if request.method == "GET":
 
         return page("""
-        <div class="card" style="max-width:420px;margin:24px auto;text-align:center;">
-          <h2 style="margin:0 0 8px;color:#fff;font-size:18px;">Keluar dari akun?</h2>
-          <p class="small" style="margin:0 0 18px;">Kamu akan kembali ke halaman login PR.SOCIAL Manager.</p>
-          <form method="POST">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="btn-danger">Ya, keluar</button>
+        <div class="card-panel rounded-3xl max-w-sm mx-auto p-6 text-center mt-8">
+          <div class="w-12 h-12 rounded-2xl bg-rose-500/15 text-rose-400 flex items-center justify-center mx-auto mb-3">
+            <i data-lucide="log-out" class="w-6 h-6"></i>
+          </div>
+          <h2 class="text-base font-bold text-white">Keluar dari akun?</h2>
+          <p class="text-xs text-slate-400 mt-1 mb-5">Kamu akan kembali ke halaman login PR.SOCIAL Manager.</p>
+          <form method="POST" class="space-y-2.5">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button type="submit" class="w-full py-2.5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors">
+              Ya, keluar
+            </button>
           </form>
-          <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Batal</a>
+          <a href="{{ url_for('dashboard') }}" class="mt-2.5 w-full py-2.5 rounded-xl text-sm font-semibold border border-white/15 text-slate-300 hover:bg-white/5 inline-block">
+            Batal
+          </a>
         </div>
         """, active="")
 
@@ -2009,70 +1660,82 @@ def logout():
 # ==================================================
 
 INSTAGRAM_PAGE = """
-<h1 class="page-heading">Akun Instagram</h1>
-<p class="page-sub">Kelola maksimal 10 akun Instagram per pengguna untuk PR.SOCIAL Manager.</p>
+<div>
+  <h1 class="text-xl sm:text-2xl font-extrabold text-white">Akun Instagram</h1>
+  <p class="text-xs sm:text-sm text-slate-400 mt-1">Kelola maksimal 10 akun Instagram per pengguna.</p>
+</div>
 
-<a href="https://www.instagram.com/"
-   target="_blank"
-   rel="noopener noreferrer"
-   class="instagram-login">
-  <span style="display:inline-flex;align-items:center;gap:10px;">
-    <i data-lucide="instagram" style="width:20px;height:20px;"></i>
-    Login dengan Instagram
+<a href="{{ url_for('instagram_oauth_start') }}"
+   class="ig-login-btn flex items-center justify-between gap-3 w-full px-5 py-4 rounded-2xl text-white text-sm font-bold">
+  <span class="inline-flex items-center gap-3">
+    <i data-lucide="instagram" class="w-5 h-5"></i>
+    <span>Login dengan Instagram (OAuth Resmi)</span>
   </span>
-  <span>↗</span>
+  <span>→</span>
 </a>
-<p class="small" style="margin:-10px 0 16px;">
-  Tombol ini membuka website resmi Instagram. Login Instagram tidak otomatis dibagikan ke dashboard ini.
+<p class="text-[11px] text-slate-400 -mt-3">
+  {% if ig_oauth_ready %}
+  Terhubung lewat Meta/Instagram OAuth resmi (akun Bisnis/Kreator). Password tidak pernah diminta oleh website ini.
+  {% else %}
+  OAuth belum aktif: tambahkan <code class="text-violet-300">INSTAGRAM_APP_ID</code>, <code class="text-violet-300">INSTAGRAM_APP_SECRET</code>, dan <code class="text-violet-300">INSTAGRAM_REDIRECT_URI</code> di Vercel.
+  {% endif %}
 </p>
 
-<div class="card">
-  <h3 class="card-title" style="margin-bottom:8px;">+ Tambah Username Instagram</h3>
-  <form method="POST" action="{{ url_for('instagram_add') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label class="field-label">Username Instagram</label>
-    <input type="text" name="instagram_username" placeholder="Contoh: username_anda" maxlength="30" required>
-    <button type="submit">+ Tambahkan Akun</button>
+<div class="card-panel rounded-2xl sm:rounded-3xl p-5">
+  <h3 class="text-sm font-bold text-white mb-3">+ Tambah Username Instagram</h3>
+  <form method="POST" action="{{ url_for('instagram_add') }}" class="flex flex-col sm:flex-row gap-2.5">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <input type="text" name="instagram_username" placeholder="Contoh: username_anda" maxlength="30" required
+      class="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+    <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shrink-0">
+      + Tambahkan Akun
+    </button>
   </form>
-  <p class="small" style="margin:8px 0 0;">
+  <p class="text-[11px] text-slate-400 mt-2.5">
     Maksimal 10 akun Instagram per pengguna. Jangan masukkan password Instagram atau kode 2FA.
   </p>
 </div>
 
-<div class="card">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-    <h3 class="card-title">Daftar Akun Terhubung</h3>
-    <span class="pill pill-violet">{{ accounts|length }} / 10</span>
+<div class="card-panel rounded-2xl sm:rounded-3xl p-5 space-y-3">
+  <div class="flex items-center justify-between">
+    <h3 class="text-sm font-bold text-white">Daftar Akun Terhubung</h3>
+    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300">{{ accounts|length }} dari 10</span>
   </div>
 
   {% if accounts %}
-    {% for account in accounts %}
-    <div style="padding:14px;margin-top:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);border-radius:16px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-          <div class="ig-icon"><i data-lucide="instagram" style="width:17px;height:17px;"></i></div>
-          <div style="min-width:0;">
-            <div style="font-size:14px;font-weight:700;color:#fff;">@{{ account.instagram_username }}</div>
-            <div class="small">Akun tercatat di PR.SOCIAL Manager</div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {% for account in accounts %}
+      <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl ig-badge flex items-center justify-center text-white shrink-0">
+              <i data-lucide="instagram" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-white truncate">@{{ account.instagram_username }}</div>
+              <div class="text-[11px] text-slate-400">Tercatat di PR.SOCIAL Manager</div>
+            </div>
           </div>
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 shrink-0">Aktif</span>
         </div>
-        <span class="pill pill-green">Aktif</span>
-      </div>
 
-      <div style="display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap;">
-        <a href="{{ account.profile_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
-          Buka Profil ↗
-        </a>
-        <form method="POST" action="{{ url_for('instagram_delete', account_id=account.id) }}" onsubmit="return confirm('Hapus akun Instagram ini?')" style="margin:0;">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button type="submit" class="btn-danger btn-sm">Hapus Akun</button>
-        </form>
+        <div class="flex items-center gap-2 pt-2 border-t border-white/5">
+          <a href="{{ account.profile_url }}" target="_blank" rel="noopener noreferrer" class="flex-1 text-center py-2 rounded-xl text-xs font-semibold border border-white/15 text-slate-200 hover:bg-white/5">
+            Buka Profil ↗
+          </a>
+          <form method="POST" action="{{ url_for('instagram_delete', account_id=account.id) }}" onsubmit="return confirm('Hapus akun Instagram ini?')" class="shrink-0">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button type="submit" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 transition-colors">
+              Hapus
+            </button>
+          </form>
+        </div>
       </div>
+      {% endfor %}
     </div>
-    {% endfor %}
   {% else %}
-    <div class="empty-box">
-      <p class="small" style="margin:0;">Belum ada akun Instagram yang ditambahkan.</p>
+    <div class="text-center py-8 rounded-2xl border border-dashed border-violet-500/25 bg-midnight-950/40">
+      <p class="text-xs text-slate-400">Belum ada akun Instagram yang ditambahkan.</p>
     </div>
   {% endif %}
 </div>
@@ -2124,10 +1787,14 @@ def instagram():
     try:
         accounts = get_instagram_accounts()
 
+        ig_oauth_ready = bool(
+            INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET
+        )
         return page(
             INSTAGRAM_PAGE,
             active="instagram",
-            accounts=accounts
+            accounts=accounts,
+            ig_oauth_ready=ig_oauth_ready
         )
 
     except requests.RequestException:
@@ -2156,7 +1823,6 @@ def instagram_add():
         "instagram_username", ""
     ).strip().lstrip("@")
 
-    # Validasi username
     allowed = (
         "abcdefghijklmnopqrstuvwxyz"
         "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -2179,7 +1845,6 @@ def instagram_add():
 
     try:
 
-        # Ambil daftar akun milik pengguna ini saja
         existing = db_request(
             "GET",
             "instagram_accounts",
@@ -2195,7 +1860,6 @@ def instagram_add():
 
         accounts = existing.json()
 
-        # Cegah username ganda
         duplicate = any(
             item.get("instagram_username", "").lower()
             == username.lower()
@@ -2206,7 +1870,6 @@ def instagram_add():
             flash("Akun Instagram tersebut sudah ditambahkan.")
             return redirect(url_for("instagram"))
 
-        # Maksimal 10 akun per pengguna
         if len(accounts) >= 10:
             flash("Maksimal 10 akun Instagram per pengguna.")
             return redirect(url_for("instagram"))
@@ -2286,6 +1949,193 @@ def instagram_delete(account_id):
         flash(
             "Gagal menghapus akun Instagram."
         )
+
+    return redirect(url_for("instagram"))
+
+
+# ==================================================
+# INSTAGRAM OAUTH (API WITH INSTAGRAM LOGIN)
+# ==================================================
+
+def ig_redirect_uri():
+    if INSTAGRAM_REDIRECT_URI:
+        return INSTAGRAM_REDIRECT_URI
+    return url_for("instagram_oauth_callback", _external=True, _scheme="https")
+
+
+def save_instagram_username(user_id, raw_username):
+    username = (raw_username or "").strip().lstrip("@")
+    allowed = (
+        "abcdefghijklmnopqrstuvwxyz"
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        "0123456789_."
+    )
+    if (
+        not username
+        or len(username) > 30
+        or any(c not in allowed for c in username)
+        or username.startswith(".")
+        or username.endswith(".")
+        or ".." in username
+    ):
+        return False, "Username Instagram dari OAuth tidak valid."
+
+    existing = db_request(
+        "GET",
+        "instagram_accounts",
+        params={
+            "select": "id,instagram_username",
+            "user_id": f"eq.{user_id}",
+            "limit": "10"
+        }
+    )
+    if not existing.ok:
+        existing.raise_for_status()
+
+    accounts = existing.json()
+    if any(
+        item.get("instagram_username", "").lower() == username.lower()
+        for item in accounts
+    ):
+        return True, f"Akun @{username} sudah terhubung sebelumnya."
+
+    if len(accounts) >= 10:
+        return False, "Maksimal 10 akun Instagram per pengguna."
+
+    saved = db_request(
+        "POST",
+        "instagram_accounts",
+        json={
+            "user_id": user_id,
+            "instagram_username": username,
+            "profile_url": f"https://www.instagram.com/{username}/"
+        }
+    )
+    if not saved.ok:
+        saved.raise_for_status()
+
+    return True, f"Akun @{username} berhasil dihubungkan via Instagram OAuth!"
+
+
+@app.route("/auth/instagram")
+def instagram_oauth_start():
+    if not current_user():
+        return redirect(url_for("login"))
+
+    if not INSTAGRAM_APP_ID or not INSTAGRAM_APP_SECRET:
+        flash(
+            "Instagram OAuth belum dikonfigurasi. "
+            "Tambahkan INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET, dan "
+            "INSTAGRAM_REDIRECT_URI di Environment Variables Vercel."
+        )
+        return redirect(url_for("instagram"))
+
+    state = secrets.token_urlsafe(24)
+    session["ig_oauth_state"] = state
+
+    params = {
+        "client_id": INSTAGRAM_APP_ID,
+        "redirect_uri": ig_redirect_uri(),
+        "response_type": "code",
+        "scope": "instagram_business_basic",
+        "state": state
+    }
+    return redirect(f"{IG_OAUTH_AUTHORIZE}?{urlencode(params)}")
+
+
+@app.route("/auth/instagram/callback")
+def instagram_oauth_callback():
+    if not current_user():
+        return redirect(url_for("login"))
+
+    error = request.args.get("error")
+    if error:
+        desc = request.args.get("error_description") or error
+        flash(f"Login Instagram dibatalkan atau gagal: {desc}")
+        return redirect(url_for("instagram"))
+
+    returned_state = request.args.get("state", "")
+    expected_state = session.pop("ig_oauth_state", "")
+    if not expected_state or not hmac.compare_digest(returned_state, expected_state):
+        flash("Validasi keamanan OAuth (state) gagal. Silakan coba lagi.")
+        return redirect(url_for("instagram"))
+
+    code = request.args.get("code", "").strip()
+    if code.endswith("#_"):
+        code = code[:-2]
+    if not code:
+        flash("Kode otorisasi Instagram tidak ditemukan.")
+        return redirect(url_for("instagram"))
+
+    try:
+        # 1. Tukar authorization code menjadi short-lived access token
+        tok_resp = requests.post(
+            IG_OAUTH_TOKEN,
+            data={
+                "client_id": INSTAGRAM_APP_ID,
+                "client_secret": INSTAGRAM_APP_SECRET,
+                "grant_type": "authorization_code",
+                "redirect_uri": ig_redirect_uri(),
+                "code": code
+            },
+            timeout=25
+        )
+        if not tok_resp.ok:
+            app.logger.error(
+                "IG token exchange failed: HTTP %s | %s",
+                tok_resp.status_code,
+                tok_resp.text[:500]
+            )
+            flash("Gagal menukar kode otorisasi Instagram.")
+            return redirect(url_for("instagram"))
+
+        tok_data = tok_resp.json()
+        access_token = tok_data.get("access_token")
+        if not access_token:
+            flash("Token akses Instagram tidak tersedia.")
+            return redirect(url_for("instagram"))
+
+        # 2. (Opsional) Tukar ke long-lived token (60 hari)
+        try:
+            ll_resp = requests.get(
+                f"{IG_GRAPH_BASE}/access_token",
+                params={
+                    "grant_type": "ig_exchange_token",
+                    "client_secret": INSTAGRAM_APP_SECRET,
+                    "access_token": access_token
+                },
+                timeout=20
+            )
+            if ll_resp.ok:
+                access_token = ll_resp.json().get("access_token", access_token)
+        except requests.RequestException:
+            pass
+
+        # 3. Ambil username profil asli dari Instagram Graph API
+        me_resp = requests.get(
+            f"{IG_GRAPH_BASE}/me",
+            params={
+                "fields": "id,username",
+                "access_token": access_token
+            },
+            timeout=20
+        )
+        if not me_resp.ok:
+            app.logger.error(
+                "IG /me failed: HTTP %s | %s",
+                me_resp.status_code,
+                me_resp.text[:500]
+            )
+            flash("Gagal mengambil profil Instagram.")
+            return redirect(url_for("instagram"))
+
+        username = me_resp.json().get("username", "")
+        ok, msg = save_instagram_username(current_user()["id"], username)
+        flash(msg)
+
+    except requests.RequestException:
+        app.logger.exception("Instagram OAuth request error.")
+        flash("Terjadi gangguan koneksi ke server Instagram/Supabase.")
 
     return redirect(url_for("instagram"))
 
