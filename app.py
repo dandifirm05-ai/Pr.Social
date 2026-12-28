@@ -545,21 +545,30 @@ def pr_api_request(method, path, token, params=None, json_body=None, timeout=30)
         raise ValueError("Token PR.SOCIAL belum diisi.")
     q = dict(params or {})
     q["api_token"] = token
+    headers = {
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://pr.social",
+    }
     resp = requests.request(
         method,
         f"{API_BASE}{path}",
         params=q,
         json=json_body,
+        headers=headers,
         timeout=timeout,
     )
     if resp.status_code == 429:
         retry = resp.headers.get("Retry-After", "beberapa")
         raise ValueError(f"Terlalu banyak permintaan dari IP ini (HTTP 429). Tunggu {retry} detik.")
-    resp.raise_for_status()
+    if resp.status_code >= 400:
+        snippet = resp.text.strip().replace("\n", " ")[:120]
+        raise ValueError(f"Server PR.SOCIAL menolak (HTTP {resp.status_code}): {snippet}")
     try:
         return resp.json()
     except ValueError:
-        raise ValueError("Respons API PR.SOCIAL bukan JSON.")
+        snippet = resp.text.strip().replace("\n", " ")[:120]
+        raise ValueError(f"Respons bukan JSON (HTTP {resp.status_code}): {snippet}")
 
 
 def get_services(token):
