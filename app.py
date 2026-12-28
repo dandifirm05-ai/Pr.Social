@@ -2151,27 +2151,47 @@ def task_auto_execute():
 
 
 # ==================================================
-# INSTAGRAM OAUTH (API WITH INSTAGRAM LOGIN)
+# INSTAGRAM SESSIONID LOGIN (AUTO-DETECT USERNAME)
 # ==================================================
 
-def ig_redirect_uri():
-    if INSTAGRAM_REDIRECT_URI:
-        return INSTAGRAM_REDIRECT_URI
-    return url_for("instagram_oauth_callback", _external=True, _scheme="https")
+def verify_and_get_ig_username(raw_sessionid):
+    from urllib.parse import unquote
+    sessionid = unquote((raw_sessionid or "").strip())
+    if not sessionid or len(sessionid) < 20:
+        return False, "Format sessionid tidak valid atau terlalu pendek."
+
+    sess = requests.Session()
+    sess.cookies.set("sessionid", sessionid, domain=".instagram.com")
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+        "X-IG-App-ID": "936619743392459",
+        "X-Requested-With": "XMLHttpRequest",
+        "Referer": "https://instagram.com",
+    }
+    try:
+        r = sess.get("https://instagram.com", headers=headers, timeout=20)
+        if r.status_code == 200 and "application/json" in r.headers.get("Content-Type", ""):
+            data = r.json()
+            username = (data.get("form_data") or {}).get("username", "").strip()
+            if username:
+                return True, username
+        return False, "Username tidak terbaca otomatis (IP Vercel dibatasi IG). Silakan isi username secara manual."
+    except Exception as e:
+        return False, f"Gagal terhubung ke Instagram: {e}"
 
 
-def save_instagram_username(user_id, raw_username):
-    username = (raw_username or "").strip().lstrip("@")
-    allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_."
-    if (
-        not username
-        or len(username) > 30
-        or any(c not in allowed for c in username)
-        or username.startswith(".")
-        or username.endswith(".")
-        or ".." in username
-    ):
-        return False, "Username Instagram dari OAuth tidak valid."
+def save_instagram_session(user_id, raw_sessionid, manual_username=""):
+    from urllib.parse import unquote
+    sessionid = unquote((raw_sessionid or "").strip())
+    if not sessionid:
+        return False, "SessionID Instagram wajib diisi."
+
+    username = (manual_username or "").strip().lstrip("@")
+    if not username:
+        ok, res = verify_and_get_ig_username(sessionid)
+        if not ok:
+            return False, res
+        username = res
 
     existing = db_request(
         "GET",
@@ -2182,8 +2202,20 @@ def save_instagram_username(user_id, raw_username):
         existing.raise_for_status()
 
     accounts = existing.json()
-    if any(item.get("instagram_username", "").lower() == username.lower() for item in accounts):
-        return True, f"Akun @{username} sudah terhubung sebelumnya."
+    encrypted_sess = encrypt_token(sessionid) if "encrypt_token" in globals() else sessionid
+
+    for item in accounts:
+        if item.get("instagram_username", "").lower() == username.lower():
+            upd = db_request(
+                "PATCH",
+                "instagram_accounts",
+                params={"id": f"eq.{item['id']}"},
+                json={"encrypted_sessionid": encrypted_sess},
+            )
+            if not upd.ok:
+                upd.raise_for_status()
+            return True, f"SessionID untuk @{username} berhasil diperbarui!"
+
     if len(accounts) >= 10:
         return False, "Maksimal 10 akun Instagram per pengguna."
 
@@ -2193,94 +2225,29 @@ def save_instagram_username(user_id, raw_username):
         json={
             "user_id": user_id,
             "instagram_username": username,
-            "profile_url": f"https://www.instagram.com/{username}/",
+            "profile_url": f"https://instagram.com{username}/",
+            "encrypted_sessionid": encrypted_sess,
         },
     )
     if not saved.ok:
         saved.raise_for_status()
-    return True, f"Akun @{username} berhasil dihubungkan via Instagram OAuth!"
+    return True, f"Akun @{username} berhasil dihubungkan!"
 
 
-@app.route("/auth/instagram")
+@app.route("/auth/instagram", methods=["GET", "POST"])
 def instagram_oauth_start():
     if not current_user():
         return redirect(url_for("login"))
-    if not INSTAGRAM_APP_ID or not INSTAGRAM_APP_SECRET:
-        flash("Instagram OAuth belum dikonfigurasi di Vercel.")
-        return redirect(url_for("instagram"))
 
-    state = secrets.token_urlsafe(24)
-    session["ig_oauth_state"] = state
-    params = {
-        "client_id": INSTAGRAM_APP_ID,
-        "redirect_uri": ig_redirect_uri(),
-        "response_type": "code",
-        "scope": "instagram_business_basic",
-        "state": state,
-    }
-    return redirect(f"{IG_OAUTH_AUTHORIZE}?{urlencode(params)}")
+    if request.method == "GET":
+        return redirect("https://instagram.com")
 
-
-@app.route("/auth/instagram/callback")
-def instagram_oauth_callback():
-    if not current_user():
-        return redirect(url_for("login"))
-
-    error = request.args.get("error")
-    if error:
-        flash(f"Login Instagram gagal: {request.args.get('error_description') or error}")
-        return redirect(url_for("instagram"))
-
-    returned_state = request.args.get("state", "")
-    expected_state = session.pop("ig_oauth_state", "")
-    if not expected_state or not hmac.compare_digest(returned_state, expected_state):
-        flash("Validasi keamanan OAuth (state) gagal.")
-        return redirect(url_for("instagram"))
-
-    code = request.args.get("code", "").strip()
-    if code.endswith("#_"):
-        code = code[:-2]
-    if not code:
-        flash("Kode otorisasi Instagram tidak ditemukan.")
-        return redirect(url_for("instagram"))
-
-    try:
-        tok_resp = requests.post(
-            IG_OAUTH_TOKEN,
-            data={
-                "client_id": INSTAGRAM_APP_ID,
-                "client_secret": INSTAGRAM_APP_SECRET,
-                "grant_type": "authorization_code",
-                "redirect_uri": ig_redirect_uri(),
-                "code": code,
-            },
-            timeout=25,
-        )
-        if not tok_resp.ok:
-            flash("Gagal menukar kode otorisasi Instagram.")
-            return redirect(url_for("instagram"))
-
-        access_token = tok_resp.json().get("access_token")
-        if not access_token:
-            flash("Token akses Instagram tidak tersedia.")
-            return redirect(url_for("instagram"))
-
-        me_resp = requests.get(
-            f"{IG_GRAPH_BASE}/me",
-            params={"fields": "id,username", "access_token": access_token},
-            timeout=20,
-        )
-        if not me_resp.ok:
-            flash("Gagal mengambil profil Instagram.")
-            return redirect(url_for("instagram"))
-
-        username = me_resp.json().get("username", "")
-        ok, msg = save_instagram_username(current_user()["id"], username)
-        flash(msg)
-    except requests.RequestException:
-        flash("Terjadi gangguan koneksi ke server Instagram/Supabase.")
-
+    raw_sessionid = request.form.get("sessionid", "")
+    manual_username = request.form.get("instagram_username", "")
+    ok, msg = save_instagram_session(current_user()["id"], raw_sessionid, manual_username)
+    flash(msg)
     return redirect(url_for("instagram"))
+
 
 
 # ==================================================
