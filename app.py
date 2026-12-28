@@ -1556,86 +1556,168 @@ def instagram_sync():
 # ==================================================
 
 TASKS_PAGE = """
-<div class="space-y-4 fade-up">
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-    <div>
-      <h1 class="text-lg sm:text-xl font-extrabold text-white">⚡ Tugas PR.SOCIAL</h1>
-      <p class="text-xs text-slate-400">Mendukung banyak akun sekaligus (1 tugas aktif per akun IG, batas 10 menit tiap tugas).</p>
+<div class="card-panel rounded-2xl p-5 space-y-4">
+    <div class="flex items-center justify-between gap-2">
+      <div class="text-sm font-bold text-white">🤖 Eksekusi Otomatis Bertahap</div>
+      <span id="autoBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300">Berhenti</span>
     </div>
-    <a href="{{ url_for('services') }}" class="text-xs font-semibold text-violet-400 hover:text-violet-300">
-      Lihat Semua Layanan →
-    </a>
-  </div>
 
-  {% if active_orders %}
-  <div class="card-panel rounded-2xl p-5 space-y-3">
-    <h2 class="text-sm font-bold text-white">Tugas Aktif ({{ active_orders|length }} Akun)</h2>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-      {% for order in active_orders %}
-      <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <div class="text-sm font-bold text-white">@{{ order.account }}</div>
-            <div class="text-[11px] text-slate-400">Order #{{ order.id }}</div>
-          </div>
-          <span class="ttl-timer px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30" data-expires="{{ order.expires_at }}">
-            10:00
-          </span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <div class="rounded-xl bg-midnight-950/60 p-2.5">
-            <div class="text-[10px] text-slate-400">Layanan</div>
-            <div class="font-semibold text-white truncate">{{ order.service_name }}</div>
-          </div>
-          <div class="rounded-xl bg-midnight-950/60 p-2.5">
-            <div class="text-[10px] text-slate-400">Reward USD</div>
-            <div class="font-bold text-emerald-400">
-              {% if order.reward is not none %}${{ order.reward }}{% else %}-{% endif %}
-            </div>
-          </div>
-        </div>
-
-        {% if order.url %}
-        <div class="rounded-xl bg-midnight-950/60 p-2.5 space-y-1.5">
-          <div class="text-[10px] text-slate-400">Tautan Target Asli</div>
-          <div class="text-[11px] text-violet-300 break-all">{{ order.url }}</div>
-          <a href="{{ order.url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300">
-            <span>Buka di Instagram (@{{ order.account }})</span>
-            <span>↗</span>
-          </a>
-        </div>
-        {% endif %}
-
-        <div class="grid grid-cols-3 gap-2 pt-1">
-          <form method="POST" action="{{ url_for('task_check') }}" class="m-0">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-            <input type="hidden" name="account_identity" value="{{ order.account }}" />
-            <button type="submit" class="w-full py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white">
-              Selesai (/check)
-            </button>
-          </form>
-          <form method="POST" action="{{ url_for('task_ignore') }}" class="m-0">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-            <input type="hidden" name="account_identity" value="{{ order.account }}" />
-            <button type="submit" class="w-full py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-slate-200">
-              Lewati (/ignore)
-            </button>
-          </form>
-          <form method="POST" action="{{ url_for('task_cancel') }}" class="m-0">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-            <input type="hidden" name="account_identity" value="{{ order.account }}" />
-            <button type="submit" class="w-full py-2 rounded-xl text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30">
-              Link Rusak (/cancel)
-            </button>
-          </form>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label for="auto-target" class="block text-xs text-slate-300 mb-1">Target Tugas Selesai</label>
+        <input id="auto-target" type="number" value="10" min="1" max="100"
+          class="w-full px-3.5 py-2 rounded-xl text-xs bg-midnight-950 border border-violet-500/25 text-white font-bold" />
+        <div class="grid grid-cols-4 gap-1.5 mt-1.5">
+          <button type="button" onclick="setTargetPreset(10)" class="py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-violet-600 text-slate-200">10</button>
+          <button type="button" onclick="setTargetPreset(20)" class="py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-violet-600 text-slate-200">20</button>
+          <button type="button" onclick="setTargetPreset(50)" class="py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-violet-600 text-slate-200">50</button>
+          <button type="button" onclick="setTargetPreset(100)" class="py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-violet-600 text-slate-200">100</button>
         </div>
       </div>
-      {% endfor %}
+      <div>
+        <label for="auto-delay" class="block text-xs text-slate-300 mb-1">Jarak / Jeda (Detik)</label>
+        <input id="auto-delay" type="number" value="15" min="5" max="120"
+          class="w-full px-3.5 py-2 rounded-xl text-xs bg-midnight-950 border border-violet-500/25 text-white font-bold" />
+      </div>
     </div>
+
+    <div class="rounded-xl bg-midnight-950/60 p-3 space-y-1.5">
+      <div class="flex items-center justify-between text-xs">
+        <span class="text-slate-400">Progres Target:</span>
+        <span id="autoProgressText" class="font-bold text-emerald-400">0 / 10 Tugas</span>
+      </div>
+      <div class="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+        <div id="autoProgressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <button id="btnToggleAuto" type="button" onclick="toggleWebAuto()"
+      class="w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors">
+      ▶ Mulai Eksekusi Bertahap
+    </button>
+    <div id="autoStatusMsg" class="text-xs text-slate-300">Status: Siap dijalankan.</div>
   </div>
 
   <script>
+    let webAutoRunning = false;
+    let webAutoTimeout = null;
+    let countdownInterval = null;
+    let completedTasks = 0;
+
+    function setTargetPreset(val) {
+      document.getElementById('auto-target').value = val;
+      if (!webAutoRunning) {
+        updateProgressUI(0, val);
+      }
+    }
+
+    function stopWebAuto(reasonMsg) {
+      webAutoRunning = false;
+      clearTimeout(webAutoTimeout);
+      clearInterval(countdownInterval);
+      webAutoTimeout = null;
+      countdownInterval = null;
+
+      const btn = document.getElementById('btnToggleAuto');
+      const badge = document.getElementById('autoBadge');
+      const msg = document.getElementById('autoStatusMsg');
+
+      btn.textContent = '▶ Mulai Eksekusi Bertahap';
+      btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors';
+      badge.textContent = 'Berhenti';
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300';
+      if (reasonMsg) msg.textContent = 'Status: ' + reasonMsg;
+    }
+
+    function updateProgressUI(done, target) {
+      const pct = Math.min(100, Math.round((done / Math.max(1, target)) * 100));
+      document.getElementById('autoProgressText').textContent = `${done} / ${target} Tugas`;
+      document.getElementById('autoProgressBar').style.width = `${pct}%`;
+    }
+
+    function toggleWebAuto() {
+      if (webAutoRunning) {
+        stopWebAuto('Dihentikan manual oleh pengguna.');
+        return;
+      }
+
+      const target = Math.max(1, parseInt(document.getElementById('auto-target')?.value || '10', 10));
+      completedTasks = 0;
+      updateProgressUI(0, target);
+
+      webAutoRunning = true;
+      const btn = document.getElementById('btnToggleAuto');
+      const badge = document.getElementById('autoBadge');
+
+      btn.textContent = '⏹ Hentikan Otomatisasi';
+      btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors';
+      badge.textContent = 'Aktif';
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300';
+
+      runWebAutoStep();
+    }
+
+    function scheduleNextStep(delaySec, lastStatusMsg) {
+      if (!webAutoRunning) return;
+      const msg = document.getElementById('autoStatusMsg');
+      let remaining = delaySec;
+      msg.textContent = `${lastStatusMsg} — Jeda ${remaining} detik sebelum tugas berikutnya...`;
+
+      clearInterval(countdownInterval);
+      countdownInterval = setInterval(() => {
+        if (!webAutoRunning) {
+          clearInterval(countdownInterval);
+          return;
+        }
+        remaining -= 1;
+        if (remaining > 0) {
+          msg.textContent = `${lastStatusMsg} — Jeda ${remaining} detik sebelum tugas berikutnya...`;
+        } else {
+          clearInterval(countdownInterval);
+        }
+      }, 1000);
+
+      webAutoTimeout = setTimeout(() => {
+        if (webAutoRunning) runWebAutoStep();
+      }, delaySec * 1000);
+    }
+
+    async function runWebAutoStep() {
+      if (!webAutoRunning) return;
+
+      const msg = document.getElementById('autoStatusMsg');
+      const target = Math.max(1, parseInt(document.getElementById('auto-target')?.value || '10', 10));
+      const delaySec = Math.max(5, parseInt(document.getElementById('auto-delay')?.value || '15', 10));
+      const serviceId = document.getElementById('task-service')?.value || '';
+      const accountId = document.getElementById('task-account')?.value || 'ALL';
+
+      msg.textContent = `Status: Mengerjakan tugas (${completedTasks + 1}/${target})...`;
+
+      try {
+        const res = await fetch('/tasks/auto-execute', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ service_id: serviceId, account_identity: accountId }),
+        });
+        const data = await res.json();
+        const statusText = 'Status: ' + (data.message || 'Siklus selesai.');
+
+        if (data.completed || data.success) {
+          completedTasks += 1;
+          updateProgressUI(completedTasks, target);
+        }
+
+        if (completedTasks >= target) {
+          stopWebAuto(`Selesai! Target ${target}/${target} tugas telah tercapai.`);
+          return;
+        }
+
+        scheduleNextStep(delaySec, statusText);
+      } catch (e) {
+        scheduleNextStep(delaySec, 'Status: Gangguan jaringan, mengulang');
+      }
+    }
+  </script>
     (function() {
       function tickAll() {
         const now = Math.floor(Date.now() / 1000);
