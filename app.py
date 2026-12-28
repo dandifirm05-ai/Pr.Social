@@ -62,7 +62,7 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
 )
 
-API_BASE = "https://pr.social"
+API_BASE = "https://api.pr.social/api/v1"
 
 # Opsional: Instagram API with Instagram Login (OAuth)
 INSTAGRAM_APP_ID = os.environ.get("INSTAGRAM_APP_ID", "").strip()
