@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -67,9 +68,9 @@ API_BASE = "https://pr.social"
 INSTAGRAM_APP_ID = os.environ.get("INSTAGRAM_APP_ID", "").strip()
 INSTAGRAM_APP_SECRET = os.environ.get("INSTAGRAM_APP_SECRET", "").strip()
 INSTAGRAM_REDIRECT_URI = os.environ.get("INSTAGRAM_REDIRECT_URI", "").strip()
-IG_OAUTH_AUTHORIZE = "https://instagram.com"
-IG_OAUTH_TOKEN = "https://instagram.com"
-IG_GRAPH_BASE = "https://instagram.com"
+IG_OAUTH_AUTHORIZE = "https://www.instagram.com/oauth/authorize"
+IG_OAUTH_TOKEN = "https://api.instagram.com/oauth/access_token"
+IG_GRAPH_BASE = "https://graph.instagram.com"
 
 logging.basicConfig(level=logging.INFO)
 
@@ -591,7 +592,7 @@ def pr_get_instagram_confirm(token, usernames=None, request_post=False):
 
 
 def execute_instagram_session(sessionid, target_url, service_name=""):
-    """Mengeksekusi Follow atau Like nyata ke Instagram memakai sessionid."""
+    """Mengeksekusi Follow atau Like ke Instagram memakai cookie sessionid."""
     if not sessionid:
         return "NO_SESSION", "Cookie sessionid belum diisi untuk akun ini."
 
@@ -620,13 +621,11 @@ def execute_instagram_session(sessionid, target_url, service_name=""):
             m_mid = re.search(r'"media_id":"(\d+)"', resp.text) or re.search(r"instagram://media\?id=(\d+)", resp.text)
             if not m_mid:
                 return "BROKEN", "Media ID postingan tidak ditemukan."
-            # TODO: ganti ke endpoint API Instagram yang valid
             act = s.post(f"https://www.instagram.com/api/v1/web/likes/{m_mid.group(1)}/like/", timeout=8)
         else:
             m_uid = re.search(r'"profilePage_(\d+)"', resp.text) or re.search(r'"id":"(\d+)"', resp.text)
             if not m_uid:
                 return "BROKEN", "User ID profil tidak ditemukan."
-            # TODO: ganti ke endpoint API Instagram yang valid
             act = s.post(f"https://www.instagram.com/api/v1/web/friendships/{m_uid.group(1)}/follow/", timeout=8)
 
         if act.status_code == 200 and '"status":"ok"' in act.text:
@@ -634,6 +633,7 @@ def execute_instagram_session(sessionid, target_url, service_name=""):
         return "ERROR", f"Instagram menolak aksi (HTTP {act.status_code})."
     except Exception as err:
         return "ERROR", f"Gangguan koneksi IG: {str(err)}"
+
 
 # ==================================================
 # LOGIN PAGE
@@ -860,7 +860,6 @@ DASHBOARD_PAGE = """
     </a>
   </div>
 
-  <!-- Koneksi & Layanan PR.SOCIAL -->
   <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-4">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <div>
@@ -909,7 +908,6 @@ DASHBOARD_PAGE = """
     {% endif %}
   </div>
 
-  <!-- Akun Instagram & Ringkasan -->
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
     <div class="lg:col-span-2 card-panel rounded-2xl p-4 sm:p-5 space-y-3">
       <div class="flex items-center justify-between">
@@ -949,7 +947,6 @@ DASHBOARD_PAGE = """
     </div>
   </div>
 
-  <!-- Status Aktivitas -->
   <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-2">
     <div class="flex items-center justify-between">
       <h2 class="text-sm font-bold text-white">Status Aktivitas</h2>
@@ -1117,7 +1114,6 @@ SERVICES_PAGE = """
   </div>
 
   {% if services %}
-    <!-- Tampilan Tabel Desktop -->
     <div class="hidden md:block card-panel rounded-2xl overflow-hidden">
       <table class="w-full text-left text-xs">
         <thead class="bg-white/5 text-slate-300">
@@ -1147,7 +1143,6 @@ SERVICES_PAGE = """
       </table>
     </div>
 
-    <!-- Tampilan Kartu Mobile -->
     <div class="grid grid-cols-1 gap-3 md:hidden">
       {% for item in services %}
       <div class="card-panel rounded-2xl p-4 space-y-2">
@@ -1222,6 +1217,7 @@ def logout():
         return page(LOGOUT_PAGE, active="")
     session.clear()
     return redirect(url_for("login"))
+
 
 # ==================================================
 # INSTAGRAM ACCOUNT MANAGEMENT
@@ -1648,7 +1644,6 @@ TASKS_PAGE = """
   </script>
   {% endif %}
 
-  <!-- Eksekusi Otomatis di Web -->
   <div class="card-panel rounded-2xl p-5 space-y-3">
     <div class="flex items-center justify-between gap-2">
       <div class="text-sm font-bold text-white">🤖 Eksekusi Otomatis di Web</div>
@@ -1717,7 +1712,6 @@ TASKS_PAGE = """
     }
   </script>
 
-  <!-- Ambil Tugas Baru -->
   <div class="card-panel rounded-2xl p-5 space-y-3">
     <h2 class="text-sm font-bold text-white">Ambil Tugas Baru</h2>
     {% if not accounts %}
@@ -1763,7 +1757,6 @@ TASKS_PAGE = """
     {% endif %}
   </div>
 
-  <!-- Log Sesi Ini -->
   <div class="card-panel rounded-2xl p-5 space-y-3">
     <div class="flex items-center justify-between">
       <h2 class="text-sm font-bold text-white">Log Sesi Ini (Respons Asli API)</h2>
