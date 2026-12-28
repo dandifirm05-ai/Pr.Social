@@ -18,6 +18,7 @@ from flask import (
     flash,
     url_for,
     get_flashed_messages
+    jsonify
 )
 from cryptography.fernet import Fernet, InvalidToken
 from markupsafe import Markup
@@ -536,6 +537,8 @@ def page(template, active="", show_shell=True, **context):
 def protect_posts():
 
     if request.method == "POST":
+       if request.path == "/tasks/auto-execute":
+            return
 
         submitted = request.form.get(
             "csrf_token", ""
@@ -853,8 +856,48 @@ def pr_get_instagram_confirm(token, usernames=None, request_post=False):
 # ==================================================
 # LOGIN PAGE
 # ==================================================
+def execute_instagram_session(sessionid, target_url, service_name=""):
+    """Mengeksekusi Follow atau Like nyata ke Instagram memakai sessionid"""
+    if not sessionid:
+        return "NO_SESSION", "Cookie sessionid belum diisi untuk akun ini."
 
-LOGIN_PAGE = """
+    s = requests.Session()
+    s.headers.update({
+        "User-Agent": "Mozilla/5.0 (Linux; Android 13; itel S23) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+        "X-Requested-With": "XMLHttpRequest",
+        "Referer": "https://instagram.com"
+    })
+    s.cookies.set("sessionid", sessionid, domain=".instagram.com")
+
+    try:
+        resp = s.get(target_url, timeout=8)
+        if resp.status_code == 404 or "Page Not Found" in resp.text or "Sorry, this page" in resp.text:
+            return "BROKEN", "Link target tidak ditemukan (404)."
+
+        m_csrf = re.search(r'"csrf_token":"([^"]+)"', resp.text)
+        csrf = s.cookies.get("csrftoken") or (m_csrf.group(1) if m_csrf else "")
+        if not csrf:
+            return "ERROR", "SessionID mati / gagal mengambil CSRF token."
+
+        s.headers.update({"X-CSRFToken": csrf})
+        is_like = ("/p/" in target_url) or ("/reel/" in target_url) or ("like" in service_name.lower())
+
+        if is_like:
+            m_mid = re.search(r'"media_id":"(\d+)"', resp.text) or re.search(r'instagram://media\?id=(\d+)', resp.text)
+            if not m_mid:
+                return "BROKEN", "Media ID postingan tidak ditemukan."
+            act = s.post(f"www://instagram.com{m_mid.group(1)}/like/", timeout=8)
+        else:
+            m_uid = re.search(r'"profilePage_(\d+)"', resp.text) or re.search(r'"id":"(\d+)"', resp.text)
+            if not m_uid:
+                return "BROKEN", "User ID profil tidak ditemukan."
+            act = s.post(f"www://instagram.com{m_uid.group(1)}/follow/", timeout=8)
+
+        if act.status_code == 200 and '"status":"ok"' in act.text:
+            return "OK", "Aksi Instagram berhasil dieksekusi."
+        return "ERROR", f"Instagram menolak aksi (HTTP {act.status_code})."
+    except Exception as err:
+        return "ERROR", f"Gangguan koneksi IG: {str(err)}"LOGIN_PAGE = """
 <h1 class="text-base font-bold text-white">Masuk ke Akun Kamu</h1>
 <p class="text-xs text-slate-400 mt-1 mb-5">Kelola akun Instagram, pantau layanan, dan cek reward USD.</p>
 
@@ -1774,6 +1817,8 @@ INSTAGRAM_PAGE = """
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <input type="text" name="instagram_username" placeholder="Contoh: username_anda" maxlength="30" required
       class="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+      <input type="password" name="sessionid" placeholder="Cookie sessionid Instagram (untuk otomatis)"
+      class="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
     <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shrink-0">
       + Tambahkan Akun
     </button>
@@ -1951,7 +1996,7 @@ def instagram():
 
 
 @app.route("/instagram/add", methods=["POST"])
-def instagram_add():
+def instagram()add :
 
     if not current_user():
         return redirect(url_for("login"))
@@ -2015,13 +2060,17 @@ def instagram_add():
             "https://www.instagram.com/" + username + "/"
         )
 
+        raw_sid = request.form.get("sessionid", "").strip()
+        enc_sid = encrypt_token(raw_sid) if raw_sid else None
+
         saved = db_request(
             "POST",
             "instagram_accounts",
             json={
                 "user_id": user_id,
                 "instagram_username": username,
-                "profile_url": profile_url
+                "profile_url": profile_url,
+                "sessionid_encrypted": enc_sid
             }
         )
 
@@ -2276,7 +2325,80 @@ TASKS_PAGE = """
   })();
 </script>
 {% endif %}
+<!-- Panel Otomatisasi Web -->
+<div class="card-panel rounded-2xl sm:rounded-3xl p-5 border border-emerald-500/30 space-y-3">
+  <div class="flex items-center justify-between gap-2">
+    <h2 class="text-base font-bold text-white flex items-center gap-2">
+      <span>🤖</span>
+      <span>Eksekusi Otomatis di Web</span>
+    </h2>
+    <span id="autoBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300">Berhenti</span>
+  </div>
+  <p class="text-xs text-slate-400">
+    Menjalankan <code class="text-violet-300">/getOrder</code> → aksi Instagram (<code class="text-violet-300">sessionid</code>) → <code class="text-violet-300">/check</code> (atau <code class="text-violet-300">/cancel</code> jika link rusak) tiap 15 detik selama tab terbuka.
+  </p>
+  <button id="btnToggleAuto" type="button" onclick="toggleWebAuto()"
+    class="w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors">
+    ▶ Mulai Eksekusi Otomatis
+  </button>
+  <div id="autoStatusMsg" class="text-xs text-cyan-300 bg-midnight-950/75 border border-white/10 rounded-xl px-3 py-2">
+    Status: Siap dijalankan.
+  </div>
+</div>
 
+<script>
+  let webAutoTimer = null;
+  let webAutoBusy = false;
+
+  function toggleWebAuto() {
+    const btn = document.getElementById('btnToggleAuto');
+    const badge = document.getElementById('autoBadge');
+    const msg = document.getElementById('autoStatusMsg');
+
+    if (webAutoTimer) {
+      clearInterval(webAutoTimer);
+      webAutoTimer = null;
+      btn.textContent = '▶ Mulai Eksekusi Otomatis';
+      btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors';
+      badge.textContent = 'Berhenti';
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300';
+      msg.textContent = 'Status: Dihentikan.';
+    } else {
+      btn.textContent = '⏹ Hentikan Otomatisasi';
+      btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors';
+      badge.textContent = 'Aktif';
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300';
+      runWebAutoStep();
+      webAutoTimer = setInterval(runWebAutoStep, 15000);
+    }
+  }
+
+  async function runWebAutoStep() {
+    if (webAutoBusy) return;
+    webAutoBusy = true;
+    const msg = document.getElementById('autoStatusMsg');
+    const serviceId = document.getElementById('task-service')?.value || '';
+    const accountId = document.getElementById('task-account')?.value || '__ALL__';
+    msg.textContent = 'Status: Memproses 1 siklus tugas...';
+
+    try {
+      const res = await fetch('/tasks/auto-execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ service_id: serviceId, account_identity: accountId })
+      });
+      const data = await res.json();
+      msg.textContent = 'Status: ' + (data.message || 'Selesai memeriksa.');
+      if (data.reload) {
+        setTimeout(() => location.reload(), 1200);
+      }
+    } catch (e) {
+      msg.textContent = 'Status: Gangguan jaringan, mencoba lagi...';
+    } finally {
+      webAutoBusy = false;
+    }
+  }
+</script>
 <!-- Take New Order Form (Single or All Accounts) -->
 <div class="card-panel rounded-2xl sm:rounded-3xl p-5 sm:p-6 space-y-4">
   <h2 class="text-base font-bold text-white flex items-center gap-2">
@@ -2652,7 +2774,87 @@ def task_cancel():
         flash(str(error))
 
     return redirect(url_for("tasks"))
+@app.route("/tasks/auto-execute", methods=["POST"])
+def task_auto_execute():
+    if not current_user():
+        return jsonify({"message": "Sesi login berakhir."}), 401
 
+    body = request.get_json(silent=True) or {}
+    service_id = str(body.get("service_id", "")).strip()
+    target_account = str(body.get("account_identity", "__ALL__")).strip().lstrip("@")
+
+    try:
+        token = get_pr_token()
+        if not token:
+            return jsonify({"message": "Token PR.SOCIAL belum dihubungkan."})
+
+        resp = db_request(
+            "GET",
+            "instagram_accounts",
+            params={
+                "select": "id,instagram_username,sessionid_encrypted",
+                "user_id": f"eq.{current_user()['id']}",
+                "limit": "10"
+            }
+        )
+        accounts = resp.json() if resp.ok else []
+        if target_account != "__ALL__":
+            accounts = [a for a in accounts if a.get("instagram_username", "").lower() == target_account.lower()]
+
+        for acc in accounts:
+            uname = acc.get("instagram_username")
+            enc_sid = acc.get("sessionid_encrypted")
+            if not enc_sid:
+                continue
+
+            try:
+                sid = decrypt_token(enc_sid)
+            except Exception:
+                continue
+
+            order_data = pr_api_request(
+                "GET",
+                "/getOrder",
+                token,
+                params={"service_id": service_id, "account_identity": uname}
+            )
+            if order_data.get("error"):
+                continue
+
+            task = order_data.get("response") or order_data.get("order") or order_data
+            order_id = task.get("id") or task.get("order_id")
+            target_url = task.get("url") or task.get("link") or ""
+            srv_name = task.get("service_name") or ""
+
+            if not order_id or not target_url:
+                continue
+
+            ig_status, ig_msg = execute_instagram_session(sid, target_url, srv_name)
+
+            if ig_status == "OK":
+                chk = pr_api_request("GET", "/check", token, params={"order_id": order_id, "account_identity": uname})
+                if chk.get("error"):
+                    err_m = format_pr_error(chk)
+                    append_task_log(order_id, uname, "gagal check", err_m)
+                    return jsonify({"message": f"Order #{order_id} (@{uname}): {err_m}", "reload": True})
+                reward = chk.get("reward")
+                ok_m = f"Terverifikasi (/check)" + (f" · +${reward}" if reward is not None else "")
+                append_task_log(order_id, uname, "selesai", ok_m)
+                return jsonify({"message": f"Order #{order_id} (@{uname}) {ok_m}", "reload": True})
+
+            elif ig_status == "BROKEN":
+                pr_api_request("GET", "/cancel", token, params={"order_id": order_id, "account_identity": uname})
+                append_task_log(order_id, uname, "link rusak", "Dilaporkan via /cancel.")
+                return jsonify({"message": f"Order #{order_id} (@{uname}): link rusak (/cancel).", "reload": True})
+
+            else:
+                pr_api_request("GET", "/ignore", token, params={"order_id": order_id, "account_identity": uname})
+                append_task_log(order_id, uname, "error ig", ig_msg)
+                return jsonify({"message": f"Order #{order_id} (@{uname}): {ig_msg}", "reload": True})
+
+        return jsonify({"message": "Menunggu antrean tugas baru atau pastikan sessionid sudah diisi."})
+    except Exception as e:
+        return jsonify({"message": f"Error: {str(e)}"}
 
 # ==================================================
 # INSTAGRAM OAUTH (API WITH INSTAGRAM LOGIN)
