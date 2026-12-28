@@ -2163,7 +2163,7 @@ def instagram_sync():
 
 
 # ==================================================
-# TASKS WORKFLOW (PR.SOCIAL SINGLE MODE)
+# TASKS WORKFLOW (MULTI-ACCOUNT SUPPORT)
 # ==================================================
 
 TASKS_PAGE = """
@@ -2171,7 +2171,7 @@ TASKS_PAGE = """
   <div>
     <h1 class="text-xl sm:text-2xl font-extrabold text-white">⚡ Tugas PR.SOCIAL</h1>
     <p class="text-xs sm:text-sm text-slate-400 mt-1">
-      Ambil tugas asli dari PR.SOCIAL (<code class="text-violet-300">/getOrder</code>), kerjakan di Instagram, lalu laporkan (<code class="text-violet-300">/check</code>).
+      Mendukung <strong>banyak akun sekaligus</strong> (1 tugas aktif per akun IG, batas 10 menit tiap tugas).
     </p>
   </div>
   <a href="{{ url_for('services') }}" class="text-xs font-semibold text-violet-400 hover:text-violet-300 self-start sm:self-auto">
@@ -2179,97 +2179,105 @@ TASKS_PAGE = """
   </a>
 </div>
 
-{% if active_order %}
-<!-- Active Assignment Card -->
-<div class="card-panel rounded-2xl sm:rounded-3xl p-5 sm:p-6 border border-violet-500/40 space-y-4">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-center gap-2">
-      <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400">Tugas Aktif</span>
-      <span class="text-xs font-mono text-slate-400">Order #{{ active_order.id }}</span>
-    </div>
-    <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 border border-amber-500/30 text-amber-300">
-      <i data-lucide="clock" class="w-3.5 h-3.5"></i>
-      <span id="ttl-timer" data-expires="{{ active_order.expires_at }}">10:00</span>
-    </div>
+{% if active_orders %}
+<!-- Active Assignments List (1 card per Instagram account) -->
+<div class="space-y-3">
+  <div class="flex items-center justify-between">
+    <h2 class="text-sm font-bold text-white flex items-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+      <span>Tugas Aktif ({{ active_orders|length }} Akun)</span>
+    </h2>
   </div>
 
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-midnight-950/75 border border-white/10 text-xs">
-    <div>
-      <div class="text-slate-400">Akun Instagram</div>
-      <div class="text-sm font-bold text-white mt-0.5">@{{ active_order.account }}</div>
-    </div>
-    <div>
-      <div class="text-slate-400">Layanan</div>
-      <div class="text-sm font-bold text-white mt-0.5">{{ active_order.service_name }}</div>
-    </div>
-    <div>
-      <div class="text-slate-400">Reward USD</div>
-      <div class="text-sm font-extrabold text-emerald-400 mt-0.5">
-        {% if active_order.reward is not none %}${{ active_order.reward }}{% else %}-{% endif %}
+  {% for order in active_orders %}
+  <div class="card-panel rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-violet-500/40 space-y-3.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 shrink-0">@{{ order.account }}</span>
+        <span class="text-xs font-mono text-slate-400 truncate">Order #{{ order.id }}</span>
+      </div>
+      <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/15 border border-amber-500/30 text-amber-300 shrink-0">
+        <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+        <span class="ttl-timer" data-expires="{{ order.expires_at }}">10:00</span>
       </div>
     </div>
-  </div>
 
-  {% if active_order.url %}
-  <div class="p-3 rounded-xl bg-midnight-950/70 border border-white/10 space-y-1.5">
-    <div class="text-[10px] font-medium uppercase tracking-wider text-slate-400">Tautan Target Asli dari PR.SOCIAL</div>
-    <div class="text-xs font-mono text-violet-200 break-all">{{ active_order.url }}</div>
-  </div>
-  <a href="{{ active_order.url }}" target="_blank" rel="noopener noreferrer"
-     class="ig-login-btn flex items-center justify-between gap-3 w-full px-5 py-3.5 rounded-2xl text-white text-sm font-bold">
-    <span class="inline-flex items-center gap-2.5 truncate">
-      <i data-lucide="instagram" class="w-5 h-5 shrink-0"></i>
-      <span class="truncate">Buka Target di Instagram</span>
-    </span>
-    <span>↗</span>
-  </a>
-  {% endif %}
+    <div class="grid grid-cols-2 gap-3 p-3 rounded-xl bg-midnight-950/75 border border-white/10 text-xs">
+      <div class="min-w-0">
+        <div class="text-slate-400 text-[10px]">Layanan</div>
+        <div class="font-bold text-white truncate mt-0.5">{{ order.service_name }}</div>
+      </div>
+      <div>
+        <div class="text-slate-400 text-[10px]">Reward USD</div>
+        <div class="font-extrabold text-emerald-400 mt-0.5">
+          {% if order.reward is not none %}${{ order.reward }}{% else %}-{% endif %}
+        </div>
+      </div>
+    </div>
 
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-    <form method="POST" action="{{ url_for('task_check') }}" class="m-0">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-      <button type="submit" class="btn-primary w-full py-3 rounded-xl text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2">
-        <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-        <span>Selesai (/check)</span>
-      </button>
-    </form>
-    <form method="POST" action="{{ url_for('task_ignore') }}" class="m-0">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-      <button type="submit" class="w-full py-3 rounded-xl text-xs sm:text-sm font-semibold border border-white/15 text-slate-200 hover:bg-white/5 flex items-center justify-center gap-2">
-        <i data-lucide="skip-forward" class="w-4 h-4"></i>
-        <span>Lewati (/ignore)</span>
-      </button>
-    </form>
-    <form method="POST" action="{{ url_for('task_cancel') }}" class="m-0">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-      <button type="submit" class="w-full py-3 rounded-xl text-xs sm:text-sm font-semibold bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 flex items-center justify-center gap-2">
-        <i data-lucide="link-2-off" class="w-4 h-4"></i>
-        <span>Link Rusak (/cancel)</span>
-      </button>
-    </form>
+    {% if order.url %}
+    <div class="p-2.5 rounded-xl bg-midnight-950/70 border border-white/10 space-y-1">
+      <div class="text-[10px] font-medium uppercase tracking-wider text-slate-400">Tautan Target Asli</div>
+      <div class="text-[11px] font-mono text-violet-200 break-all">{{ order.url }}</div>
+    </div>
+    <a href="{{ order.url }}" target="_blank" rel="noopener noreferrer"
+       class="ig-login-btn flex items-center justify-between gap-3 w-full px-4 py-3 rounded-2xl text-white text-sm font-bold">
+      <span class="inline-flex items-center gap-2.5 truncate">
+        <i data-lucide="instagram" class="w-5 h-5 shrink-0"></i>
+        <span class="truncate">Buka di Instagram (@{{ order.account }})</span>
+      </span>
+      <span>↗</span>
+    </a>
+    {% endif %}
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <form method="POST" action="{{ url_for('task_check') }}" class="m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="account_identity" value="{{ order.account }}" />
+        <button type="submit" class="btn-primary w-full py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          <span>Selesai (/check)</span>
+        </button>
+      </form>
+      <form method="POST" action="{{ url_for('task_ignore') }}" class="m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="account_identity" value="{{ order.account }}" />
+        <button type="submit" class="w-full py-2.5 rounded-xl text-xs font-semibold border border-white/15 text-slate-200 hover:bg-white/5 flex items-center justify-center gap-1.5">
+          <i data-lucide="skip-forward" class="w-4 h-4"></i>
+          <span>Lewati (/ignore)</span>
+        </button>
+      </form>
+      <form method="POST" action="{{ url_for('task_cancel') }}" class="m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="account_identity" value="{{ order.account }}" />
+        <button type="submit" class="w-full py-2.5 rounded-xl text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 flex items-center justify-center gap-1.5">
+          <i data-lucide="link-2-off" class="w-4 h-4"></i>
+          <span>Link Rusak (/cancel)</span>
+        </button>
+      </form>
+    </div>
   </div>
-  <p class="text-[11px] text-slate-400">
-    Selesaikan dan konfirmasi dalam batas <strong>600 detik (10 menit)</strong>. Untuk Instagram, PR.SOCIAL akan mengecek aksi sebelum reward cair (<code class="text-violet-300">on_check</code>).
-  </p>
+  {% endfor %}
 </div>
 <script>
   (function() {
-    const el = document.getElementById('ttl-timer');
-    if (!el) return;
-    const expires = parseInt(el.dataset.expires || '0', 10);
-    function tick() {
-      const left = Math.max(0, expires - Math.floor(Date.now() / 1000));
-      const m = String(Math.floor(left / 60)).padStart(2, '0');
-      const s = String(left % 60).padStart(2, '0');
-      el.textContent = left > 0 ? (m + ':' + s) : 'Kedaluwarsa';
+    function tickAll() {
+      const now = Math.floor(Date.now() / 1000);
+      document.querySelectorAll('.ttl-timer').forEach((el) => {
+        const expires = parseInt(el.dataset.expires || '0', 10);
+        const left = Math.max(0, expires - now);
+        const m = String(Math.floor(left / 60)).padStart(2, '0');
+        const s = String(left % 60).padStart(2, '0');
+        el.textContent = left > 0 ? (m + ':' + s) : 'Kedaluwarsa';
+      });
     }
-    tick();
-    setInterval(tick, 1000);
+    tickAll();
+    setInterval(tickAll, 1000);
   })();
 </script>
 {% endif %}
 
-<!-- Take New Order Form -->
+<!-- Take New Order Form (Single or All Accounts) -->
 <div class="card-panel rounded-2xl sm:rounded-3xl p-5 sm:p-6 space-y-4">
   <h2 class="text-base font-bold text-white flex items-center gap-2">
     <i data-lucide="download" class="w-4 h-4 text-violet-400"></i>
@@ -2292,11 +2300,15 @@ TASKS_PAGE = """
   <form method="POST" action="{{ url_for('task_take') }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <div>
-      <label for="task-account" class="block text-xs font-medium text-slate-300 mb-1.5">Akun Instagram</label>
+      <label for="task-account" class="block text-xs font-medium text-slate-300 mb-1.5">Pilih Akun Instagram</label>
       <select id="task-account" name="account_identity" required
         class="w-full px-3.5 py-3 rounded-xl text-sm font-semibold bg-midnight-950 border border-violet-500/25 text-white focus:outline-none focus:ring-2 focus:ring-violet-500">
+        <option value="__ALL__">🚀 Semua Akun Bebas ({{ accounts|length }} akun)</option>
         {% for account in accounts %}
-        <option value="{{ account.instagram_username }}">@{{ account.instagram_username }}</option>
+        {% set is_busy = account.instagram_username|lower in busy_accounts %}
+        <option value="{{ account.instagram_username }}">
+          @{{ account.instagram_username }}{% if is_busy %} (Sedang ada tugas){% endif %}
+        </option>
         {% endfor %}
       </select>
     </div>
@@ -2349,6 +2361,34 @@ TASKS_PAGE = """
 """
 
 
+def get_active_orders_map():
+    orders = session.get("active_orders")
+    if not isinstance(orders, dict):
+        orders = {}
+    # Prune expired assignments (600s TTL)
+    now = int(time.time())
+    cleaned = {
+        k: v for k, v in orders.items()
+        if isinstance(v, dict) and now < int(v.get("expires_at", 0))
+    }
+    if len(cleaned) != len(orders):
+        session["active_orders"] = cleaned
+    return cleaned
+
+
+def set_active_order(account, order_dict):
+    orders = get_active_orders_map()
+    orders[account.lower()] = order_dict
+    session["active_orders"] = orders
+
+
+def pop_active_order(account):
+    orders = get_active_orders_map()
+    removed = orders.pop((account or "").lower(), None)
+    session["active_orders"] = orders
+    return removed
+
+
 def append_task_log(order_id, account, status, message):
     logs = session.get("task_log", [])
     logs.insert(0, {
@@ -2357,7 +2397,7 @@ def append_task_log(order_id, account, status, message):
         "status": status,
         "message": message
     })
-    session["task_log"] = logs[:15]
+    session["task_log"] = logs[:20]
 
 
 @app.route("/tasks")
@@ -2391,17 +2431,16 @@ def tasks():
     except (requests.RequestException, ValueError):
         flash("Gagal memuat daftar layanan dari PR.SOCIAL.")
 
-    active_order = session.get("active_order")
-    if active_order and int(time.time()) >= int(active_order.get("expires_at", 0)):
-        session.pop("active_order", None)
-        active_order = None
+    orders_map = get_active_orders_map()
+    active_orders = list(orders_map.values())
 
     return page(
         TASKS_PAGE,
         active="tasks",
         accounts=accounts,
         ig_services=ig_services,
-        active_order=active_order,
+        active_orders=active_orders,
+        busy_accounts=set(orders_map.keys()),
         task_log=session.get("task_log", [])
     )
 
@@ -2411,10 +2450,10 @@ def task_take():
     if not current_user():
         return redirect(url_for("login"))
 
-    account_identity = request.form.get("account_identity", "").strip().lstrip("@")
+    target_account = request.form.get("account_identity", "").strip().lstrip("@")
     service_id = request.form.get("service_id", "").strip()
 
-    if not account_identity or not service_id.isdigit():
+    if not target_account or not service_id.isdigit():
         flash("Pilih akun Instagram dan layanan yang valid.")
         return redirect(url_for("tasks"))
 
@@ -2424,18 +2463,66 @@ def task_take():
             flash("Hubungkan token PR.SOCIAL terlebih dahulu.")
             return redirect(url_for("connect"))
 
+        if target_account == "__ALL__":
+            accounts = get_instagram_accounts()
+            orders_map = get_active_orders_map()
+            free_names = [
+                a["instagram_username"]
+                for a in accounts
+                if a.get("instagram_username") and a["instagram_username"].lower() not in orders_map
+            ]
+            if not free_names:
+                flash("Semua akun Instagram kamu saat ini sudah memegang tugas aktif.")
+                return redirect(url_for("tasks"))
+
+            got = 0
+            errors = []
+            for uname in free_names:
+                data = pr_api_request(
+                    "GET",
+                    "/getOrder",
+                    token,
+                    params={
+                        "service_id": service_id,
+                        "account_identity": uname
+                    }
+                )
+                if data.get("error"):
+                    errors.append(f"@{uname}: {format_pr_error(data)}")
+                    continue
+                task = data.get("response") or data.get("order") or data
+                order_id = task.get("id") or task.get("order_id")
+                if not order_id:
+                    continue
+                set_active_order(uname, {
+                    "id": order_id,
+                    "service_id": service_id,
+                    "service_name": task.get("service_name") or f"Service #{service_id}",
+                    "account": uname,
+                    "url": task.get("url") or task.get("link") or "",
+                    "reward": task.get("reward"),
+                    "expires_at": int(time.time()) + 600
+                })
+                got += 1
+
+            msg = f"Berhasil mengambil {got} tugas untuk akun bebas."
+            if errors:
+                msg += " Catatan: " + " | ".join(errors[:2])
+            flash(msg)
+            return redirect(url_for("tasks"))
+
+        # Single account take (keeps other accounts' active tasks intact!)
         data = pr_api_request(
             "GET",
             "/getOrder",
             token,
             params={
                 "service_id": service_id,
-                "account_identity": account_identity
+                "account_identity": target_account
             }
         )
-
         if data.get("error"):
-            flash(format_pr_error(data))
+            flash(f"@{target_account}: {format_pr_error(data)}")
             return redirect(url_for("tasks"))
 
         task = data.get("response") or data.get("order") or data
@@ -2444,16 +2531,16 @@ def task_take():
             flash("Tidak ada order yang dikembalikan PR.SOCIAL.")
             return redirect(url_for("tasks"))
 
-        session["active_order"] = {
+        set_active_order(target_account, {
             "id": order_id,
             "service_id": service_id,
             "service_name": task.get("service_name") or f"Service #{service_id}",
-            "account": account_identity,
+            "account": target_account,
             "url": task.get("url") or task.get("link") or "",
             "reward": task.get("reward"),
             "expires_at": int(time.time()) + 600
-        }
-        flash(f"Tugas #{order_id} berhasil diambil! Selesaikan dalam 10 menit.")
+        })
+        flash(f"Tugas #{order_id} untuk @{target_account} berhasil diambil!")
     except (requests.RequestException, ValueError, RuntimeError) as error:
         flash(str(error))
 
@@ -2465,9 +2552,10 @@ def task_check():
     if not current_user():
         return redirect(url_for("login"))
 
-    active_order = session.get("active_order")
+    account = request.form.get("account_identity", "").strip().lstrip("@")
+    active_order = get_active_orders_map().get(account.lower())
     if not active_order:
-        flash("Tidak ada tugas aktif untuk dilaporkan.")
+        flash("Tidak ada tugas aktif untuk akun tersebut.")
         return redirect(url_for("tasks"))
 
     try:
@@ -2490,8 +2578,8 @@ def task_check():
             reward = data.get("reward")
             msg = f"Status: {status}" + (f" · Reward: ${reward}" if reward is not None else "")
             append_task_log(active_order["id"], active_order["account"], status, msg)
-            session.pop("active_order", None)
-            flash(f"Laporan tugas #{active_order['id']} terkirim ({msg}).")
+            pop_active_order(active_order["account"])
+            flash(f"Laporan tugas #{active_order['id']} (@{active_order['account']}) terkirim ({msg}).")
     except (requests.RequestException, ValueError, RuntimeError) as error:
         flash(str(error))
 
@@ -2503,8 +2591,10 @@ def task_ignore():
     if not current_user():
         return redirect(url_for("login"))
 
-    active_order = session.get("active_order")
+    account = request.form.get("account_identity", "").strip().lstrip("@")
+    active_order = get_active_orders_map().get(account.lower())
     if not active_order:
+        flash("Tidak ada tugas aktif untuk akun tersebut.")
         return redirect(url_for("tasks"))
 
     try:
@@ -2522,8 +2612,8 @@ def task_ignore():
             flash(format_pr_error(data))
         else:
             append_task_log(active_order["id"], active_order["account"], "dilewati", "Tugas dilepas agar akun bebas.")
-            session.pop("active_order", None)
-            flash(f"Tugas #{active_order['id']} dilewati dan akun sudah bebas kembali.")
+            pop_active_order(active_order["account"])
+            flash(f"Tugas #{active_order['id']} (@{active_order['account']}) dilewati.")
     except (requests.RequestException, ValueError, RuntimeError) as error:
         flash(str(error))
 
@@ -2535,9 +2625,10 @@ def task_cancel():
     if not current_user():
         return redirect(url_for("login"))
 
-    active_order = session.get("active_order")
+    account = request.form.get("account_identity", "").strip().lstrip("@")
+    active_order = get_active_orders_map().get(account.lower())
     if not active_order:
-        flash("Tidak ada tugas aktif untuk dibatalkan.")
+        flash("Tidak ada tugas aktif untuk akun tersebut.")
         return redirect(url_for("tasks"))
 
     try:
@@ -2554,9 +2645,9 @@ def task_cancel():
         if data.get("error"):
             flash(format_pr_error(data))
         else:
-            append_task_log(active_order["id"], active_order["account"], "link rusak", "Dilaporkan via /cancel agar order diperiksa.")
-            session.pop("active_order", None)
-            flash(f"Tugas #{active_order['id']} dilaporkan sebagai link rusak (/cancel).")
+            append_task_log(active_order["id"], active_order["account"], "link rusak", "Dilaporkan via /cancel.")
+            pop_active_order(active_order["account"])
+            flash(f"Tugas #{active_order['id']} (@{active_order['account']}) dilaporkan sebagai link rusak (/cancel).")
     except (requests.RequestException, ValueError, RuntimeError) as error:
         flash(str(error))
 
