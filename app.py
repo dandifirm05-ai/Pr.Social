@@ -956,18 +956,40 @@ DASHBOARD_PAGE = """
     </div>
   </div>
 
-  <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-2">
+    <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-3">
     <div class="flex items-center justify-between">
-      <h2 class="text-sm font-bold text-white">Status Aktivitas</h2>
-      <span class="text-[10px] font-semibold text-slate-300 bg-white/10 px-2.5 py-0.5 rounded-full">Menunggu Data</span>
+      <h2 class="text-sm font-bold text-white">Status Aktivitas (Worker Termux)</h2>
+      <span class="text-[10px] font-semibold {% if recent_logs %}text-emerald-300 bg-emerald-500/15 border border-emerald-500/30{% else %}text-slate-300 bg-white/10{% endif %} px-2.5 py-0.5 rounded-full">
+        {{ recent_logs|length ~ ' Log Terbaru' if recent_logs else 'Menunggu Data' }}
+      </span>
     </div>
-    <p class="text-xs text-slate-400 leading-relaxed">
-      Riwayat aktivitas belum tersedia karena belum ada data hasil yang tercatat.
-      Dashboard tidak membuat angka keberhasilan atau reward palsu.
-    </p>
+
+    {% if recent_logs %}
+      <div class="space-y-2">
+        {% for log in recent_logs %}
+        <div class="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] border border-white/10 px-3.5 py-2.5 text-xs">
+          <div class="min-w-0">
+            <div class="font-semibold text-white">
+              Order #{{ log.order_id or log.task_id or '-' }} · @{{ log.account_name or log.instagram_username or '-' }}
+            </div>
+            <div class="text-slate-400 truncate">{{ log.message or '-' }}</div>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 {% if log.status == 'SUCCESS' %}bg-emerald-500/20 text-emerald-300{% elif log.status == 'CANCEL' %}bg-rose-500/20 text-rose-300{% else %}bg-violet-500/20 text-violet-300{% endif %}">
+            {{ log.status or 'INFO' }}
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-xs text-slate-400 leading-relaxed">
+        Riwayat aktivitas belum tersedia karena belum ada data hasil yang tercatat.
+        Dashboard tidak membuat angka keberhasilan atau reward palsu.
+      </p>
+    {% endif %}
   </div>
 </div>
 """
+
 
 
 @app.route("/dashboard")
