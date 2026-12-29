@@ -400,7 +400,7 @@ def page(template, active="", show_shell=True, **context):
 @app.before_request
 def protect_posts():
     if request.method == "POST":
-                if request.path in ("/tasks/auto-execute", "/tasks/worker-toggle", "/tasks/worker-status"):
+        if request.path in ("/tasks/auto-execute", "/tasks/worker-toggle", "/tasks/worker-status"):
             return
         submitted = request.form.get("csrf_token", "")
         expected = session.get("csrf_token", "")
