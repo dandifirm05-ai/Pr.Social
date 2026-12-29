@@ -1707,11 +1707,123 @@ TASKS_PAGE = """
   </script>
   {% endif %}
 
-  <div class="card-panel rounded-2xl p-5 space-y-3">
+    <div class="card-panel rounded-2xl p-5 space-y-3.5">
     <div class="flex items-center justify-between gap-2">
-      <div class="text-sm font-bold text-white">🤖 Eksekusi Otomatis di Web</div>
+      <div class="text-sm font-bold text-white">🤖 Kontrol Otomatis Worker Termux</div>
       <span id="autoBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300">Berhenti</span>
     </div>
+    <p class="text-xs text-slate-400">
+      Atur target jumlah tugas. Worker di Termux akan otomatis berhenti setelah mencapai target tersebut.
+    </p>
+
+    <div>
+      <label for="workerTargetSelect" class="block text-xs text-slate-300 mb-1">Target Berhenti Otomatis</label>
+      <select id="workerTargetSelect" class="w-full px-3.5 py-2.5 rounded-xl text-xs bg-midnight-950 border border-violet-500/25 text-white">
+        <option value="10">Berhenti setelah 10 Tugas</option>
+        <option value="50">Berhenti setelah 50 Tugas</option>
+        <option value="100">Berhenti setelah 100 Tugas</option>
+        <option value="0">Tanpa Batas (24 Jam)</option>
+      </select>
+    </div>
+
+    <div id="progressBox" class="hidden space-y-1.5">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="text-violet-300 font-semibold">Progres Eksekusi Termux</span>
+        <span id="progressText" class="text-white font-bold">0 / 10 Tugas (0%)</span>
+      </div>
+      <div class="w-full h-2.5 rounded-full bg-midnight-950 border border-violet-500/25 overflow-hidden">
+        <div id="progressBar" class="h-full bg-gradient-to-r from-violet-500 via-indigo-500 to-emerald-400 transition-all duration-500" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <button id="btnToggleAuto" type="button" onclick="toggleWebAuto()"
+      class="w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors">
+      ▶ Jalankan Worker Termux
+    </button>
+    <div id="autoStatusMsg" class="text-xs text-slate-300">Status: Siap dijalankan.</div>
+  </div>
+
+  <script>
+    let workerState = false;
+    let pollTimer = null;
+
+    function updateWorkerUI(isRunning, done, limit) {
+      const btn = document.getElementById('btnToggleAuto');
+      const badge = document.getElementById('autoBadge');
+      const progBox = document.getElementById('progressBox');
+      const progBar = document.getElementById('progressBar');
+      const progText = document.getElementById('progressText');
+
+      workerState = isRunning;
+      if (isRunning) {
+        btn.textContent = '⏹ Hentikan Worker Termux';
+        btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors';
+        badge.textContent = 'Termux Berjalan';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 animate-pulse';
+        progBox.classList.remove('hidden');
+
+        if (limit > 0) {
+          const pct = Math.min(100, Math.round((done / limit) * 100));
+          progBar.style.width = pct + '%';
+          progText.textContent = done + ' / ' + limit + ' Tugas (' + pct + '%)';
+        } else {
+          progBar.style.width = '100%';
+          progText.textContent = done + ' Tugas Selesai (Mode Tanpa Batas)';
+        }
+      } else {
+        btn.textContent = '▶ Jalankan Worker Termux';
+        btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors';
+        badge.textContent = 'Berhenti';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300';
+        if (done > 0 && limit > 0 && done >= limit) {
+          progBox.classList.remove('hidden');
+          progBar.style.width = '100%';
+          progText.textContent = done + ' / ' + limit + ' Tugas (100% Target Tercapai!)';
+        }
+      }
+    }
+
+    async function toggleWebAuto() {
+      const msg = document.getElementById('autoStatusMsg');
+      const limitVal = parseInt(document.getElementById('workerTargetSelect').value || '10', 10);
+      const nextState = !workerState;
+
+      msg.textContent = 'Status: Menyinkronkan perintah ke Termux...';
+      try {
+        const res = await fetch('/tasks/worker-toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ active: nextState, target_limit: limitVal }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          msg.textContent = 'Status: ' + (data.message || 'Gagal.');
+          return;
+        }
+        updateWorkerUI(data.active, data.tasks_done || 0, data.target_limit || limitVal);
+        msg.textContent = 'Status: ' + data.message;
+      } catch (e) {
+        msg.textContent = 'Status: Gangguan koneksi jaringan.';
+      }
+    }
+
+    async function syncWorkerStatus() {
+      try {
+        const res = await fetch('/tasks/worker-status');
+        const data = await res.json();
+        if (data.ok) {
+          updateWorkerUI(data.active, data.tasks_done, data.target_limit);
+          if (!data.active && data.target_limit > 0 && data.tasks_done >= data.target_limit) {
+            document.getElementById('autoStatusMsg').textContent = 'Status: Selesai! Target ' + data.target_limit + ' tugas tercapai.';
+          }
+        }
+      } catch (e) {}
+    }
+
+    syncWorkerStatus();
+    pollTimer = setInterval(syncWorkerStatus, 5000);
+  </script>
+
     <p class="text-xs text-slate-400">
       Menjalankan /getOrder → aksi Instagram (sessionid) → /check (atau /cancel jika link rusak) tiap 15 detik selama tab ini terbuka.
     </p>
@@ -1881,7 +1993,6 @@ def append_task_log(order_id, account, status, message):
         "message": message,
     })
     session["task_log"] = logs[:20]
-
 
 @app.route("/tasks")
 def tasks():
@@ -2116,6 +2227,55 @@ def task_cancel():
         flash(str(error))
 
     return redirect(url_for("tasks"))
+
+@app.route("/tasks/worker-toggle", methods=["POST"])
+def task_worker_toggle():
+    if not current_user():
+        return jsonify({"ok": False, "message": "Sesi login berakhir."}), 401
+
+    body = request.get_json(silent=True) or {}
+    target_state = bool(body.get("active", False))
+    target_limit = int(body.get("target_limit", 10))
+    user_id = current_user()["id"]
+
+    payload = {"is_running": target_state}
+    if target_state:
+        payload["target_limit"] = target_limit
+        payload["tasks_done"] = 0
+
+    resp = db_request(
+        "PATCH",
+        "pr_social_connections",
+        params={"user_id": f"eq.{user_id}"},
+        json=payload,
+    )
+    if not resp.ok:
+        return jsonify({"ok": False, "message": "Gagal menyimpan pengaturan ke Supabase."}), 400
+
+    label_target = f"target {target_limit} tugas" if target_limit > 0 else "mode tanpa batas"
+    msg = f"Worker Termux aktif ({label_target})!" if target_state else "Worker Termux dijeda."
+    return jsonify({"ok": True, "active": target_state, "target_limit": target_limit, "tasks_done": 0, "message": msg})
+
+
+@app.route("/tasks/worker-status", methods=["GET"])
+def task_worker_status():
+    if not current_user():
+        return jsonify({"ok": False}), 401
+
+    user_id = current_user()["id"]
+    resp = db_request(
+        "GET",
+        "pr_social_connections",
+        params={"select": "is_running,target_limit,tasks_done", "user_id": f"eq.{user_id}", "limit": "1"},
+    )
+    rows = resp.json() if resp.ok else []
+    row = rows[0] if rows else {}
+    return jsonify({
+        "ok": True,
+        "active": bool(row.get("is_running", False)),
+        "target_limit": int(row.get("target_limit") or 0),
+        "tasks_done": int(row.get("tasks_done") or 0),
+    })
 
 
 @app.route("/tasks/auto-execute", methods=["POST"])
