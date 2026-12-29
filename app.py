@@ -602,19 +602,22 @@ def pr_get_instagram_confirm(token, usernames=None, request_post=False):
 
 def execute_instagram_session(sessionid, target_url, service_name=""):
     """Mengeksekusi Follow atau Like ke Instagram memakai cookie sessionid."""
+    from urllib.parse import unquote
+    sessionid = unquote((sessionid or "").strip())
     if not sessionid:
         return "NO_SESSION", "Cookie sessionid belum diisi untuk akun ini."
 
     s = requests.Session()
     s.headers.update({
-        "User-Agent": "Mozilla/5.0 (Linux; Android 13; itel S23) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+        "User-Agent": "Mozilla/5.0 (Linux; Android 13; itel S23) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+        "X-IG-App-ID": "936619743392459",
         "X-Requested-With": "XMLHttpRequest",
-        "Referer": "https://www.instagram.com/",
+        "Referer": "https://instagram.com",
     })
     s.cookies.set("sessionid", sessionid, domain=".instagram.com")
 
     try:
-        resp = s.get(target_url, timeout=8)
+        resp = s.get(target_url, timeout=10)
         if resp.status_code == 404 or "Page Not Found" in resp.text or "Sorry, this page" in resp.text:
             return "BROKEN", "Link target tidak ditemukan (404)."
 
@@ -623,19 +626,22 @@ def execute_instagram_session(sessionid, target_url, service_name=""):
         if not csrf:
             return "ERROR", "SessionID mati / gagal mengambil CSRF token."
 
-        s.headers.update({"X-CSRFToken": csrf})
+        s.headers.update({
+            "X-CSRFToken": csrf,
+            "Content-Type": "application/x-www-form-urlencoded",
+        })
         is_like = ("/p/" in target_url) or ("/reel/" in target_url) or ("like" in service_name.lower())
 
         if is_like:
             m_mid = re.search(r'"media_id":"(\d+)"', resp.text) or re.search(r"instagram://media\?id=(\d+)", resp.text)
             if not m_mid:
                 return "BROKEN", "Media ID postingan tidak ditemukan."
-            act = s.post(f"https://www.instagram.com/api/v1/web/likes/{m_mid.group(1)}/like/", timeout=8)
+            act = s.post("https://instagram.com" + m_mid.group(1) + "/like/", timeout=10)
         else:
             m_uid = re.search(r'"profilePage_(\d+)"', resp.text) or re.search(r'"id":"(\d+)"', resp.text)
             if not m_uid:
                 return "BROKEN", "User ID profil tidak ditemukan."
-            act = s.post(f"https://www.instagram.com/api/v1/web/friendships/{m_uid.group(1)}/follow/", timeout=8)
+            act = s.post("https://instagram.com" + m_uid.group(1) + "/", timeout=10)
 
         if act.status_code == 200 and '"status":"ok"' in act.text:
             return "OK", "Aksi Instagram berhasil dieksekusi."
