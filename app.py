@@ -863,7 +863,7 @@ DASHBOARD_PAGE = """
       </div>
       <div class="min-w-0">
         <div class="text-[11px] sm:text-xs font-medium text-amber-50 truncate">Total Reward</div>
-        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">—</div>
+        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">${{ total_reward }}</div>
         <div class="text-[10px] sm:text-[11px] text-amber-50/90">Data asli API</div>
       </div>
     </a>
@@ -946,14 +946,15 @@ DASHBOARD_PAGE = """
       {% endif %}
     </div>
 
-    <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-bold text-white">Reward Hari Ini</h2>
-        <span class="text-[10px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-full">Menunggu data API</span>
-      </div>
-      <div class="text-2xl font-extrabold text-white">—</div>
-      <p class="text-xs text-slate-400">Belum ada reward USD tercatat.</p>
-    </div>
+     <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-3">
+   <div class="flex items-center justify-between">
+     <h2 class="text-sm font-bold text-white">Reward Hari Ini</h2>
+     <span class="text-[10px] font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">{{ success_count }} Sukses</span>
+   </div>
+   <div class="text-2xl font-extrabold text-emerald-400">${{ total_reward }} USD</div>
+   <p class="text-xs text-slate-400">Dari {{ success_count }} tugas terverifikasi di Termux.</p>
+ </div>
+
   </div>
 
     <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-3">
