@@ -1009,6 +1009,8 @@ def dashboard():
         accounts = []
 
     recent_logs = []
+    success_count = 0
+    total_reward = 0.0
     try:
         log_resp = db_request(
             "GET",
@@ -1016,11 +1018,19 @@ def dashboard():
             params={
                 "select": "*",
                 "order": "created_at.desc",
-                "limit": "15",
+                "limit": "50",
             },
         )
         if log_resp.ok and isinstance(log_resp.json(), list):
-            recent_logs = log_resp.json()
+            all_logs = log_resp.json()
+            recent_logs = all_logs[:15]
+            for lg in all_logs:
+                if str(lg.get("status", "")).upper() == "SUCCESS":
+                    success_count += 1
+                    msg = str(lg.get("message", ""))
+                    m_rew = re.search(r"\$([0-9.]+)", msg)
+                    if m_rew:
+                        total_reward += float(m_rew.group(1))
     except (requests.RequestException, ValueError, RuntimeError):
         recent_logs = []
 
@@ -1035,7 +1045,10 @@ def dashboard():
         connected=connected,
         accounts=accounts,
         recent_logs=recent_logs,
+        success_count=success_count,
+        total_reward=f"{total_reward:.5f}",
     )
+
 
 
 
