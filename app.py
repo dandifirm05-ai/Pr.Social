@@ -985,6 +985,22 @@ def dashboard():
     except (requests.RequestException, ValueError, RuntimeError):
         accounts = []
 
+    recent_logs = []
+    try:
+        log_resp = db_request(
+            "GET",
+            "task_logs",
+            params={
+                "select": "*",
+                "order": "created_at.desc",
+                "limit": "15",
+            },
+        )
+        if log_resp.ok and isinstance(log_resp.json(), list):
+            recent_logs = log_resp.json()
+    except (requests.RequestException, ValueError, RuntimeError):
+        recent_logs = []
+
     email = current_user().get("email", "")
     short_name = email.split("@")[0] if "@" in email else (email or "Pengguna")
 
@@ -995,7 +1011,9 @@ def dashboard():
         short_name=short_name,
         connected=connected,
         accounts=accounts,
+        recent_logs=recent_logs,
     )
+
 
 
 # ==================================================
