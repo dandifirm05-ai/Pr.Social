@@ -1772,10 +1772,11 @@ TASKS_PAGE = """
           const pct = Math.min(100, Math.round((done / limit) * 100));
           progBar.style.width = pct + '%';
           progText.textContent = done + ' / ' + limit + ' Tugas (' + pct + '%)';
-        } else {
-          progBar.style.width = '100%';
-          progText.textContent = done + ' Tugas Selesai (Mode Tanpa Batas)';
-        }
+     } else {
+       progBar.style.width = done > 0 ? '65%' : '20%';
+       progBar.classList.add('animate-pulse');
+       progText.textContent = done + ' Tugas Selesai (Mode Tanpa Batas)';
+      }
       } else {
         btn.textContent = '▶ Jalankan Worker Termux';
         btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors';
@@ -1817,8 +1818,9 @@ TASKS_PAGE = """
       try {
         const res = await fetch('/tasks/worker-status');
         const data = await res.json();
-        if (data.ok) {
-          updateWorkerUI(data.active, data.tasks_done, data.target_limit);
+          if (data.ok) {
+       document.getElementById('workerTargetSelect').value = String(data.target_limit);
+       updateWorkerUI(data.active, data.tasks_done, data.target_limit);
           if (!data.active && data.target_limit > 0 && data.tasks_done >= data.target_limit) {
             document.getElementById('autoStatusMsg').textContent = 'Status: Selesai! Target ' + data.target_limit + ' tugas tercapai.';
           }
@@ -1828,69 +1830,6 @@ TASKS_PAGE = """
 
     syncWorkerStatus();
     pollTimer = setInterval(syncWorkerStatus, 5000);
-  </script>
-
-    <p class="text-xs text-slate-400">
-      Menjalankan /getOrder → aksi Instagram (sessionid) → /check (atau /cancel jika link rusak) tiap 15 detik selama tab ini terbuka.
-    </p>
-    <button id="btnToggleAuto" type="button" onclick="toggleWebAuto()"
-      class="w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors">
-      ▶ Mulai Eksekusi Otomatis
-    </button>
-    <div id="autoStatusMsg" class="text-xs text-slate-300">Status: Siap dijalankan.</div>
-  </div>
-
-  <script>
-    let webAutoTimer = null;
-    let webAutoBusy = false;
-
-    function toggleWebAuto() {
-      const btn = document.getElementById('btnToggleAuto');
-      const badge = document.getElementById('autoBadge');
-      const msg = document.getElementById('autoStatusMsg');
-
-      if (webAutoTimer) {
-        clearInterval(webAutoTimer);
-        webAutoTimer = null;
-        btn.textContent = '▶ Mulai Eksekusi Otomatis';
-        btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors';
-        badge.textContent = 'Berhenti';
-        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300';
-        msg.textContent = 'Status: Dihentikan.';
-      } else {
-        btn.textContent = '⏹ Hentikan Otomatisasi';
-        btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors';
-        badge.textContent = 'Aktif';
-        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300';
-        runWebAutoStep();
-        webAutoTimer = setInterval(runWebAutoStep, 15000);
-      }
-    }
-
-    async function runWebAutoStep() {
-      if (webAutoBusy) return;
-      webAutoBusy = true;
-      const msg = document.getElementById('autoStatusMsg');
-      const serviceId = document.getElementById('task-service')?.value || '';
-      const accountId = document.getElementById('task-account')?.value || 'ALL';
-      msg.textContent = 'Status: Memproses 1 siklus tugas...';
-      try {
-        const res = await fetch('/tasks/auto-execute', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ service_id: serviceId, account_identity: accountId }),
-        });
-        const data = await res.json();
-        msg.textContent = 'Status: ' + (data.message || 'Selesai memeriksa.');
-        if (data.reload) {
-          setTimeout(() => location.reload(), 1200);
-        }
-      } catch (e) {
-        msg.textContent = 'Status: Gangguan jaringan, mencoba lagi...';
-      } finally {
-        webAutoBusy = false;
-      }
-    }
   </script>
 
   <div class="card-panel rounded-2xl p-5 space-y-3">
