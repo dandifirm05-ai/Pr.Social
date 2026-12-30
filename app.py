@@ -1299,37 +1299,27 @@ INSTAGRAM_PAGE = """
     <p class="text-xs sm:text-sm text-slate-400 mt-1">Kelola maksimal 10 akun Instagram per pengguna.</p>
   </div>
 
-  <a href="{{ url_for('instagram_oauth_start') }}"
+  <a href="https://www.instagram.com/accounts/login/" target="_blank" rel="noopener noreferrer"
      class="ig-login-btn flex items-center justify-between gap-3 w-full px-5 py-4 rounded-2xl text-white text-sm font-bold">
     <span class="inline-flex items-center gap-3">
       <i data-lucide="instagram" class="w-5 h-5"></i>
-      <span>Login dengan Instagram (OAuth Resmi)</span>
+      <span>Login Instagram</span>
     </span>
-    <span>→</span>
+    <span>↗</span>
   </a>
-  <p class="text-[11px] text-slate-400 -mt-2">
-    {% if ig_oauth_ready %}
-      Terhubung lewat Meta/Instagram OAuth resmi (akun Bisnis/Kreator). Password tidak pernah diminta oleh website ini.
-    {% else %}
-      OAuth belum aktif: tambahkan <code class="text-violet-300">INSTAGRAM_APP_ID</code>, <code class="text-violet-300">INSTAGRAM_APP_SECRET</code>, dan <code class="text-violet-300">INSTAGRAM_REDIRECT_URI</code> di Vercel.
-    {% endif %}
-  </p>
+  <p class="text-[11px] text-slate-400 -mt-2">Login dilakukan langsung di situs Instagram. Website PR.SOCIAL tidak meminta password atau cookie Instagram.</p>
 
   <div class="card-panel rounded-2xl sm:rounded-3xl p-5">
-    <h3 class="text-sm font-bold text-white mb-3">+ Tambah Username &amp; Session Instagram</h3>
+    <h3 class="text-sm font-bold text-white mb-3">+ Tambahkan Username Instagram</h3>
     <form method="POST" action="{{ url_for('instagram_add') }}" class="flex flex-col sm:flex-row gap-2.5">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <input type="text" name="instagram_username" placeholder="Contoh: username_anda" maxlength="30" required
-        class="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
-      <input type="password" name="sessionid" placeholder="Cookie sessionid Instagram (untuk otomatis)"
         class="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-midnight-950 border border-violet-500/25 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
       <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shrink-0">
         + Tambahkan Akun
       </button>
     </form>
-    <p class="text-[11px] text-slate-400 mt-2.5">
-      Maksimal 10 akun Instagram per pengguna. Cookie sessionid disimpan terenkripsi untuk eksekusi tugas otomatis.
-    </p>
+    <p class="text-[11px] text-slate-400 mt-2.5">Maksimal 10 username per pengguna. Penambahan username tidak berarti akun sudah terautentikasi untuk eksekusi otomatis.</p>
   </div>
 
   <div class="card-panel rounded-2xl sm:rounded-3xl p-5 space-y-3">
@@ -1360,9 +1350,7 @@ INSTAGRAM_PAGE = """
               </div>
               <div class="min-w-0">
                 <div class="text-sm font-bold text-white truncate">@{{ account.instagram_username }}</div>
-                <div class="text-[11px] {{ 'text-emerald-400' if account.sessionid_encrypted else 'text-amber-400' }}">
-                  {{ '● Session Otomatis Aktif' if account.sessionid_encrypted else '○ Belum ada sessionid' }}
-                </div>
+                <div class="text-[11px] text-slate-400">Username tersimpan</div>
               </div>
             </div>
             {% set cstate = confirm_map.get(account.instagram_username|lower, {}).get('state', '') %}
@@ -1762,6 +1750,14 @@ TASKS_PAGE = """
   <script>
     let workerState = false;
     let pollTimer = null;
+    let workerSettingsTouched = false;
+
+    document.getElementById('workerTargetSelect').addEventListener('change', () => {
+      workerSettingsTouched = true;
+    });
+    document.getElementById('workerDelaySelect').addEventListener('change', () => {
+      workerSettingsTouched = true;
+    });
 
     function updateWorkerUI(isRunning, done, limit) {
       const btn = document.getElementById('btnToggleAuto');
@@ -1833,8 +1829,18 @@ TASKS_PAGE = """
         const res = await fetch('/tasks/worker-status');
         const data = await res.json();
           if (data.ok) {
-       document.getElementById('workerTargetSelect').value = String(data.target_limit);
-       document.getElementById('workerDelaySelect').value = String(data.delay_seconds || 15);
+       // Status dipolling setiap 5 detik. Jangan timpa pilihan pengguna
+       // yang sedang diubah; nilai dari server hanya dipakai saat awal.
+       if (!workerSettingsTouched) {
+         const target = String(data.target_limit);
+         const delay = String(data.delay_seconds || 15);
+         if ([...document.getElementById('workerTargetSelect').options].some(o => o.value === target)) {
+           document.getElementById('workerTargetSelect').value = target;
+         }
+         if ([...document.getElementById('workerDelaySelect').options].some(o => o.value === delay)) {
+           document.getElementById('workerDelaySelect').value = delay;
+         }
+       }
        updateWorkerUI(data.active, data.tasks_done, data.target_limit);
           if (!data.active && data.target_limit > 0 && data.tasks_done >= data.target_limit) {
             document.getElementById('autoStatusMsg').textContent = 'Status: Selesai! Target ' + data.target_limit + ' tugas tercapai.';
@@ -2452,15 +2458,8 @@ def save_instagram_session(user_id, raw_sessionid, manual_username=""):
 def instagram_oauth_start():
     if not current_user():
         return redirect(url_for("login"))
-
-    if request.method == "GET":
-        return redirect("https://instagram.com")
-
-    raw_sessionid = request.form.get("sessionid", "")
-    manual_username = request.form.get("instagram_username", "")
-    ok, msg = save_instagram_session(current_user()["id"], raw_sessionid, manual_username)
-    flash(msg)
-    return redirect(url_for("instagram"))
+    # Ini hanya tautan ke halaman login Instagram, bukan OAuth atau penautan sesi.
+    return redirect("https://www.instagram.com/accounts/login/")
 
 
 
