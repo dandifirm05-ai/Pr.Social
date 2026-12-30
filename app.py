@@ -2222,7 +2222,16 @@ def task_worker_toggle():
             "completed_tasks": 0 if target_state else previous_done,
         }
         if rows:
-            saved = db_request("PATCH", "worker_control", json=payload)
+            # PostgREST mewajibkan filter WHERE untuk setiap PATCH.
+            # worker_control dipastikan hanya memiliki satu baris kontrol global.
+            current = rows[0]
+            row_filter = {
+                "is_running": f"eq.{str(bool(current.get('is_running', False))).lower()}",
+                "target_tasks": f"eq.{int(current.get('target_tasks') or 0)}",
+                "delay_seconds": f"eq.{int(current.get('delay_seconds') or 0)}",
+                "completed_tasks": f"eq.{int(current.get('completed_tasks') or 0)}",
+            }
+            saved = db_request("PATCH", "worker_control", params=row_filter, json=payload)
         else:
             saved = db_request("POST", "worker_control", json=payload)
         if not saved.ok:
