@@ -66,3 +66,48 @@ def update_worker_control(**values):
         timeout=15,
     )
     response.raise_for_status()
+    
+def run_worker_control():
+    print("=== PR.SOCIAL WORKER CONTROL AKTIF ===")
+
+    while True:
+        try:
+            control = get_worker_control()
+
+            running = control["is_running"]
+            target = control["target_tasks"]
+            delay = control["delay_seconds"]
+            completed = control["completed_tasks"]
+
+            if not running:
+                print("[PAUSE] Worker dihentikan dari dashboard.")
+                time.sleep(3)
+                continue
+
+            if target > 0 and completed >= target:
+                update_worker_control(is_running=False)
+                print(f"[TARGET] Target tercapai: {completed}/{target}")
+                time.sleep(3)
+                continue
+
+            print(
+                f"[CONTROL] RUNNING | "
+                f"Progres: {completed}/{target if target else 'UNLIMITED'} | "
+                f"Jeda: {delay} detik"
+            )
+
+            # Belum menjalankan aksi Instagram.
+            # Bagian ini menunggu integrasi API resmi yang didukung.
+            time.sleep(delay)
+
+        except KeyboardInterrupt:
+            print("\n[STOP] Worker dihentikan.")
+            break
+
+        except Exception as error:
+            print(f"[ERROR] {error}")
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    run_worker_control()
