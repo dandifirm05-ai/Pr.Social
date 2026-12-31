@@ -6,7 +6,7 @@ import re
 import secrets
 import time
 from datetime import timedelta
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import requests
 from cryptography.fernet import Fernet, InvalidToken
@@ -661,6 +661,24 @@ def get_services(token):
     if isinstance(data, list):
         return data
     raise ValueError("Format daftar layanan tidak sesuai.")
+
+
+def is_valid_instagram_target_url(value):
+    """Validate URL shape only; this cannot confirm that the target still exists."""
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        parsed = urlsplit(value.strip())
+        host = (parsed.hostname or "").lower()
+        return (
+            parsed.scheme == "https"
+            and host in {"instagram.com", "www.instagram.com"}
+            and bool(parsed.path.strip("/"))
+            and parsed.username is None
+            and parsed.password is None
+        )
+    except ValueError:
+        return False
 
 
 def pr_add_instagram_account(token, username):
@@ -1707,9 +1725,10 @@ TASKS_PAGE = """
       <h1 class="text-lg sm:text-xl font-extrabold text-white">⚡ Tugas PR.SOCIAL</h1>
       <p class="text-xs text-slate-400">Mendukung banyak akun sekaligus (1 tugas aktif per akun IG, batas 10 menit tiap tugas).</p>
     </div>
-    <a href="{{ url_for('services') }}" class="text-xs font-semibold text-violet-400 hover:text-violet-300">
-      Lihat Semua Layanan →
-    </a>
+    <div class="flex items-center gap-3">
+      <a href="{{ url_for('tasks') }}" class="text-xs font-semibold text-sky-400 hover:text-sky-300">↻ Perbarui layanan</a>
+      <a href="{{ url_for('services') }}" class="text-xs font-semibold text-violet-400 hover:text-violet-300">Lihat Semua Layanan →</a>
+    </div>
   </div>
 
   {% if active_orders %}
@@ -1745,10 +1764,14 @@ TASKS_PAGE = """
         <div class="rounded-xl bg-midnight-950/60 p-2.5 space-y-1.5">
           <div class="text-[10px] text-slate-400">Tautan Target Asli</div>
           <div class="text-[11px] text-violet-300 break-all">{{ order.url }}</div>
+          {% if order.url_valid %}
           <a href="{{ order.url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300">
             <span>Buka di Instagram (@{{ order.account }})</span>
             <span>↗</span>
           </a>
+          {% else %}
+          <div class="text-[11px] text-amber-300">Format tautan tidak valid atau bukan domain Instagram. Periksa target sebelum melanjutkan.</div>
+          {% endif %}
         </div>
         {% endif %}
 
@@ -2151,6 +2174,7 @@ def task_take():
                     "service_name": task.get("service_name") or f"Service #{service_id}",
                     "account": uname,
                     "url": task.get("url") or task.get("link") or "",
+                    "url_valid": is_valid_instagram_target_url(task.get("url") or task.get("link") or ""),
                     "reward": task.get("reward"),
                     "expires_at": int(time.time()) + 600,
                 })
@@ -2184,6 +2208,7 @@ def task_take():
             "service_name": task.get("service_name") or f"Service #{service_id}",
             "account": target_account,
             "url": task.get("url") or task.get("link") or "",
+            "url_valid": is_valid_instagram_target_url(task.get("url") or task.get("link") or ""),
             "reward": task.get("reward"),
             "expires_at": int(time.time()) + 600,
         })
