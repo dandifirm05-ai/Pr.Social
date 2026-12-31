@@ -1686,7 +1686,9 @@ def instagram():
                     if isinstance(items, list):
                         for it in items:
                             if isinstance(it, dict) and it.get("username"):
-                                confirm_map[it["username"].lower()] = it
+                                normalized = dict(it)
+                                normalized["state"] = str(it.get("status") or it.get("state") or "").lower()
+                                confirm_map[it["username"].lower()] = normalized
                 pr_account_map, pr_limit_map, _ = get_pr_account_health(pr_token, names)
         except (requests.RequestException, ValueError, RuntimeError):
             flash("Status pemeriksaan atau limit Worker API PR.SOCIAL belum dapat dimuat.")
@@ -2357,8 +2359,50 @@ def task_take():
             if item.get("instagram_username")
         ]
         account_map, limit_map, not_linked = get_pr_account_health(token, local_names)
+        confirm_data = pr_get_instagram_confirm(token, usernames=local_names)
+        if isinstance(confirm_data, dict) and confirm_data.get("error"):
+            raise ValueError(format_pr_error(confirm_data))
+        confirm_rows = (confirm_data.get("accounts") or confirm_data.get("confirm") or []) if isinstance(confirm_data, dict) else []
+        confirm_map = {}
+        if isinstance(confirm_rows, list):
+            for item in confirm_rows:
+                if isinstance(item, dict) and item.get("username"):
+                    normalized = dict(item)
+                    normalized["state"] = str(item.get("status") or item.get("state") or "").lower()
+                    confirm_map[str(item["username"]).strip().lower()] = normalized
+
+        def confirmation_block_reason(username):
+            info = confirm_map.get(username.lower(), {})
+            state = info.get("state", "")
+            if state == "confirmed":
+                return None
+            if state == "none":
+                return None if service_action == "like" else "belum terkonfirmasi; hanya tugas Like pertama yang boleh diambil"
+            if state == "pending":
+                until = info.get("until")
+                return f"menunggu Like konfirmasi pada postingan PR.SOCIAL sebelum {until}" if until else "menunggu Like konfirmasi pada postingan PR.SOCIAL"
+            if state == "checking":
+                try:
+                    seconds = max(1, int(info.get("retry_after") or 60))
+                except (TypeError, ValueError):
+                    seconds = 60
+                return f"Like pertama sedang diperiksa; tunggu {seconds} detik"
+            if state == "failed":
+                try:
+                    seconds = max(0, int(info.get("retry_after") or 0))
+                except (TypeError, ValueError):
+                    seconds = 0
+                if seconds:
+                    return f"konfirmasi gagal; coba lagi dalam {seconds} detik"
+                return None if service_action == "like" else "konfirmasi gagal; hanya tugas Like pertama yang boleh diambil"
+            return "status konfirmasi akun belum tersedia; sinkronkan ulang sebelum mengambil tugas"
+
         cooldowns = get_account_cooldowns()
         if target_account != "ALL":
+            confirm_reason = confirmation_block_reason(target_account.lower())
+            if confirm_reason:
+                flash(f"@{target_account} tidak diikutkan: {confirm_reason}.")
+                return redirect(url_for("tasks"))
             block_reason = get_pr_account_block_reason(
                 target_account, service_action, account_map, limit_map, not_linked
             )
@@ -2378,6 +2422,10 @@ def task_take():
             for item in local_accounts:
                 uname = item.get("instagram_username", "")
                 if not uname or uname.lower() in orders_map or uname.lower() in cooldowns:
+                    continue
+                confirm_reason = confirmation_block_reason(uname.lower())
+                if confirm_reason:
+                    skipped_health.append(f"@{uname}: {confirm_reason}")
                     continue
                 block_reason = get_pr_account_block_reason(
                     uname, service_action, account_map, limit_map, not_linked
