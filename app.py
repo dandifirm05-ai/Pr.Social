@@ -2078,7 +2078,7 @@ TASKS_PAGE = """
     </div>
 
     <button id="btnToggleAuto" type="button" onclick="toggleWebAuto()"
-      class="w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors">
+      class="w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-700 hover:bg-emerald-800 text-white transition-colors">
       ▶ Jalankan Worker Termux
     </button>
     <div id="autoStatusMsg" class="text-xs text-slate-300">Status: Siap dijalankan.</div>
@@ -2106,7 +2106,7 @@ TASKS_PAGE = """
       workerState = isRunning;
       if (isRunning) {
         btn.textContent = '⏹ Hentikan Worker Termux';
-        btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors';
+        btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-rose-700 hover:bg-rose-800 text-white transition-colors';
         badge.textContent = 'Termux Berjalan';
         badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 animate-pulse';
         progBox.classList.remove('hidden');
@@ -2122,7 +2122,7 @@ TASKS_PAGE = """
       }
       } else {
         btn.textContent = '▶ Jalankan Worker Termux';
-        btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors';
+        btn.className = 'w-full py-3 px-5 rounded-xl text-sm font-bold bg-emerald-700 hover:bg-emerald-800 text-white transition-colors';
         badge.textContent = 'Berhenti';
         badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300';
         if (done > 0 && limit > 0 && done >= limit) {
