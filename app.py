@@ -2303,9 +2303,15 @@ TASKS_PAGE = """
   </div>
 
   <div class="card-panel rounded-2xl p-5 space-y-3">
-    <div class="flex items-center justify-between">
-      <h2 class="text-sm font-bold text-white">Log Sesi Ini (Respons Asli API)</h2>
-      <span class="text-[11px] font-semibold text-slate-400">{{ task_log|length }} catatan</span>
+    <div class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="text-sm font-bold text-white">Log Sesi Ini (Respons Asli API)</h2>
+        <p class="text-[10px] text-slate-400 mt-1">Log menghitung kejadian/order, bukan jumlah akun belum terkonfirmasi.</p>
+      </div>
+      <div class="text-right shrink-0">
+        <div class="text-[11px] font-semibold text-slate-200">{{ task_log|length }} catatan</div>
+        <div class="text-[10px] text-slate-400">{{ task_log|map(attribute='account')|unique|list|length }} akun unik</div>
+      </div>
     </div>
     {% if task_log %}
       <div class="space-y-2">
