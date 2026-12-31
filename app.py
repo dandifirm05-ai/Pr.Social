@@ -2096,6 +2096,30 @@ def get_account_cooldowns():
         session["account_cooldowns"] = cleaned
     return cleaned
 
+def apply_automatic_account_cooldown(account, api_error):
+    """Pause an account only for explicit PR.SOCIAL account-limit responses."""
+    if not account or not isinstance(api_error, dict):
+        return None
+    error_code = str(api_error.get("error", "")).strip().lower()
+    if error_code not in {"account_limit", "account_paused"}:
+        return None
+
+    try:
+        retry_after = int(api_error.get("retry_after") or 0)
+    except (TypeError, ValueError):
+        retry_after = 0
+
+    # Prefer PR.SOCIAL's retry_after (seconds); use a conservative 24h
+    # fallback when the API does not provide a usable duration.
+    cooldown_seconds = retry_after if retry_after > 0 else 24 * 3600
+    cooldown_seconds = min(cooldown_seconds, 7 * 24 * 3600)
+    cooldown_until = int(time.time()) + cooldown_seconds
+
+    cooldowns = get_account_cooldowns()
+    cooldowns[str(account).strip().lower()] = cooldown_until
+    session["account_cooldowns"] = cooldowns
+    return cooldown_seconds
+
 
 def get_active_orders_map():
     orders = session.get("active_orders")
@@ -2226,7 +2250,14 @@ def task_take():
                     params={"service_id": service_id, "account_identity": uname},
                 )
                 if data.get("error"):
-                    errors.append(f"@{uname}: {format_pr_error(data)}")
+                    cooldown_seconds = apply_automatic_account_cooldown(uname, data)
+                    if cooldown_seconds is not None:
+                        errors.append(
+                            f"@{uname}: terkena limit dan masuk ruang tunggu "
+                            f"({max(1, (cooldown_seconds + 59) // 60)} menit)."
+                        )
+                    else:
+                        errors.append(f"@{uname}: {format_pr_error(data)}")
                     continue
                 task = data.get("response") or data.get("order") or data
                 order_id = task.get("id") or task.get("order_id")
@@ -2257,7 +2288,15 @@ def task_take():
             params={"service_id": service_id, "account_identity": target_account},
         )
         if data.get("error"):
-            flash(f"@{target_account}: {format_pr_error(data)}")
+            cooldown_seconds = apply_automatic_account_cooldown(target_account, data)
+            if cooldown_seconds is not None:
+                flash(
+                    f"@{target_account} terkena limit PR.SOCIAL dan masuk ruang tunggu "
+                    f"selama sekitar {max(1, (cooldown_seconds + 59) // 60)} menit. "
+                    "Akun tidak akan dipakai mengambil tugas sampai cooldown berakhir."
+                )
+            else:
+                flash(f"@{target_account}: {format_pr_error(data)}")
             return redirect(url_for("tasks"))
 
         task = data.get("response") or data.get("order") or data
