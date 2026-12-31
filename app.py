@@ -1097,70 +1097,28 @@ DASHBOARD_PAGE = """
     {% endif %}
   </div>
 
-  <div class="card-panel rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-    <div>
-      <div class="text-xs font-semibold text-slate-300">Saldo PR.SOCIAL</div>
-      <div class="text-2xl font-extrabold text-white mt-1">Cek di PR.SOCIAL</div>
-      <p class="text-[11px] text-slate-400 mt-1">Worker API v1 tidak menyediakan endpoint saldo. Angka reward lokal bukan saldo yang bisa ditarik.</p>
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <div class="kpi-green rounded-2xl p-3.5 sm:p-4">
+      <div class="text-[11px] sm:text-xs font-medium text-emerald-50">Jumlah Penghasilan</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-white mt-1">$ {{ total_reward }} USD</div>
+      <div class="text-[10px] sm:text-[11px] text-emerald-50/90">Reward terverifikasi</div>
     </div>
-    <a href="https://pr.social/" target="_blank" rel="noopener noreferrer"
-       class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold btn-primary text-white shrink-0">
-      Saldo &amp; Tarik Saldo <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-    </a>
+    <div class="kpi-blue rounded-2xl p-3.5 sm:p-4">
+      <div class="text-[11px] sm:text-xs font-medium text-blue-100">Tugas Selesai</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-white mt-1">{{ success_count }}</div>
+      <div class="text-[10px] sm:text-[11px] text-blue-100/80">Tugas terverifikasi</div>
+    </div>
+    <div class="kpi-purple rounded-2xl p-3.5 sm:p-4">
+      <div class="text-[11px] sm:text-xs font-medium text-violet-100">Tugas On Check</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-white mt-1">{{ checking_count }}</div>
+      <div class="text-[10px] sm:text-[11px] text-violet-100/80">Menunggu pemeriksaan</div>
+    </div>
+    <div class="kpi-gold rounded-2xl p-3.5 sm:p-4">
+      <div class="text-[11px] sm:text-xs font-medium text-amber-50">Penghasilan Pending</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-white mt-1">$ {{ reward_on_check }} USD</div>
+      <div class="text-[10px] sm:text-[11px] text-amber-50/90">Belum masuk penghasilan</div>
+    </div>
   </div>
-
-  <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-    <a href="{{ url_for('instagram') }}" class="kpi-blue rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
-      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0">
-        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg ig-badge flex items-center justify-center text-white shadow">
-          <i data-lucide="instagram" class="w-4 h-4"></i>
-        </div>
-      </div>
-      <div class="min-w-0">
-        <div class="text-[11px] sm:text-xs font-medium text-blue-100 truncate">Akun Instagram</div>
-        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">{{ accounts|length }}</div>
-        <div class="text-[10px] sm:text-[11px] text-blue-100/80">Maks 10 akun</div>
-      </div>
-    </a>
-
-    <a href="{{ url_for('connect') }}" class="kpi-green rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
-      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white">
-        <i data-lucide="check" class="w-5 h-5 sm:w-6 sm:h-6 stroke-[3]"></i>
-      </div>
-      <div class="min-w-0">
-        <div class="text-[11px] sm:text-xs font-medium text-emerald-50 truncate">Koneksi API</div>
-        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">{{ 'Aktif' if connected else 'Belum' }}</div>
-        <div class="text-[10px] sm:text-[11px] text-emerald-50/90">{{ 'Terenkripsi' if connected else 'Perlu token' }}</div>
-      </div>
-    </a>
-
-    <a href="{{ url_for('tasks') }}" class="kpi-purple rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
-      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white"><i data-lucide="clock" class="w-5 h-5 sm:w-6 sm:h-6"></i></div>
-      <div class="min-w-0">
-        <div class="text-[11px] sm:text-xs font-medium text-violet-100 truncate">Tugas Pending</div>
-        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">{{ checking_count }}</div>
-        <div class="text-[10px] sm:text-[11px] text-violet-100/80">Antrean check / checking</div>
-      </div>
-    </a>
-    <a href="{{ url_for('tasks') }}" class="kpi-gold rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
-      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white"><i data-lucide="badge-check" class="w-5 h-5 sm:w-6 sm:h-6"></i></div>
-      <div class="min-w-0">
-        <div class="text-[11px] sm:text-xs font-medium text-amber-50 truncate">Reward Selesai</div>
-        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">$ {{ total_reward }}</div>
-        <div class="text-[10px] sm:text-[11px] text-amber-50/90">{{ success_count }} tugas selesai · USD</div>
-      </div>
-    </a>
-    <a href="{{ url_for('tasks') }}" class="kpi-purple rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
-      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white"><i data-lucide="hourglass" class="w-5 h-5 sm:w-6 sm:h-6"></i></div>
-      <div class="min-w-0">
-        <div class="text-[11px] sm:text-xs font-medium text-violet-100 truncate">Reward On Check</div>
-        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">$ {{ reward_on_check }}</div>
-        <div class="text-[10px] sm:text-[11px] text-violet-100/80">{{ checking_count }} tugas diperiksa · USD</div>
-      </div>
-    </a>
-  </div>
-
-  <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-4">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <div>
         <h2 class="text-sm sm:text-base font-bold text-white">⚡ Koneksi &amp; Layanan PR.SOCIAL</h2>
@@ -1309,32 +1267,32 @@ def dashboard():
         "REPORTED", "PENDING", "CHECKING", "ON CHECK", "ON_CHECK",
         "PROCESSING", "IN REVIEW", "WAITING", "QUEUED",
     }
-    try:
-        log_resp = db_request(
-            "GET",
-            "task_logs",
-            params={
-                "select": "*",
-                "order": "created_at.desc",
-                "limit": "1000",
-            },
-        )
-        if log_resp.ok and isinstance(log_resp.json(), list):
-            all_logs = log_resp.json()
-            recent_logs = all_logs[:15]
-            for lg in all_logs:
-                status = str(lg.get("status", "")).strip().upper().replace("-", " ")
-                msg = str(lg.get("message", ""))
-                m_rew = re.search(r"\\$([0-9]+(?:\\.[0-9]+)?)", msg)
-                reward = float(m_rew.group(1)) if m_rew else 0.0
-                if status in completed_statuses:
-                    success_count += 1
-                    total_reward += reward
-                elif status in checking_statuses:
-                    checking_count += 1
-                    reward_on_check += reward
-    except (requests.RequestException, ValueError, RuntimeError):
-        recent_logs = []
+    # Worker activity is recorded in this user's session by append_task_log().
+    # Do not query an unrelated/non-populated Supabase table for dashboard totals.
+    all_logs = session.get("task_log", [])
+    if isinstance(all_logs, list):
+        recent_logs = all_logs[:15]
+        latest_by_order = {}
+        for lg in all_logs:
+            if not isinstance(lg, dict):
+                continue
+            order_key = str(lg.get("order_id") or lg.get("task_id") or "").strip()
+            if not order_key:
+                continue
+            if order_key not in latest_by_order:
+                latest_by_order[order_key] = lg
+
+        for lg in latest_by_order.values():
+            status = str(lg.get("status", "")).strip().upper().replace("-", " ").replace("_", " ")
+            msg = str(lg.get("message", ""))
+            m_rew = re.search(r"\\$([0-9]+(?:\\.[0-9]+)?)", msg)
+            reward = float(m_rew.group(1)) if m_rew else 0.0
+            if status in completed_statuses:
+                success_count += 1
+                total_reward += reward
+            elif status in checking_statuses:
+                checking_count += 1
+                reward_on_check += reward
 
     email = current_user().get("email", "")
     short_name = email.split("@")[0] if "@" in email else (email or "Pengguna")
@@ -2761,6 +2719,8 @@ def task_check():
         else:
             status = data.get("status") or "reported"
             reward = data.get("reward")
+            if reward is None:
+                reward = active_order.get("reward")
             msg = f"Status: {status}" + (f" · Reward: ${reward}" if reward is not None else "")
             append_task_log(active_order["id"], active_order["account"], status, msg)
             pop_active_order(active_order["account"])
