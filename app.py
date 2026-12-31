@@ -681,6 +681,41 @@ def is_valid_instagram_target_url(value):
         return False
 
 
+def get_explicit_target_privacy(task):
+    """Read privacy only when PR.SOCIAL explicitly returns an unambiguous field."""
+    if not isinstance(task, dict):
+        return "UNKNOWN"
+    containers = [task]
+    for key in ("target", "profile", "account", "instagram"):
+        value = task.get(key)
+        if isinstance(value, dict):
+            containers.append(value)
+    for item in containers:
+        for key in ("is_private", "private"):
+            if key in item and isinstance(item[key], bool):
+                return "PRIVATE" if item[key] else "PUBLIC"
+        for key in ("privacy_status", "privacy", "account_privacy"):
+            value = item.get(key)
+            if isinstance(value, str):
+                normalized = value.strip().lower()
+                if normalized in {"private", "is_private"}:
+                    return "PRIVATE"
+                if normalized in {"public", "is_public"}:
+                    return "PUBLIC"
+    return "UNKNOWN"
+
+
+def remember_target_privacy(target_url, status):
+    """Cache explicit PR.SOCIAL privacy metadata; never cache ambiguous failures as private."""
+    if status not in {"PUBLIC", "PRIVATE"} or not target_url:
+        return
+    cache = session.get("target_privacy_cache", {})
+    if not isinstance(cache, dict):
+        cache = {}
+    cache[target_url.strip()] = {"status": status, "checked_at": int(time.time()), "source": "pr.social"}
+    session["target_privacy_cache"] = dict(list(cache.items())[-500:])
+
+
 def pr_add_instagram_account(token, username):
     return pr_api_request(
         "POST",
@@ -2240,6 +2275,19 @@ def task_take():
                 order_id = task.get("id") or task.get("order_id")
                 if not order_id:
                     continue
+                target_url = task.get("url") or task.get("link") or ""
+                privacy_status = get_explicit_target_privacy(task)
+                remember_target_privacy(target_url, privacy_status)
+                if privacy_status == "PRIVATE":
+                    released = pr_api_request(
+                        "GET", "/ignore", token,
+                        params={"order_id": order_id, "account_identity": uname},
+                    )
+                    if released.get("error"):
+                        errors.append(f"@{uname}: target privat terdeteksi, tetapi tugas gagal dilepas: {format_pr_error(released)}")
+                    else:
+                        errors.append(f"@{uname}: tugas target privat dilepas otomatis.")
+                    continue
                 set_active_order(uname, {
                     "id": order_id,
                     "service_id": service_id,
@@ -2280,6 +2328,20 @@ def task_take():
         order_id = task.get("id") or task.get("order_id")
         if not order_id:
             flash("Tidak ada order yang dikembalikan PR.SOCIAL.")
+            return redirect(url_for("tasks"))
+
+        target_url = task.get("url") or task.get("link") or ""
+        privacy_status = get_explicit_target_privacy(task)
+        remember_target_privacy(target_url, privacy_status)
+        if privacy_status == "PRIVATE":
+            released = pr_api_request(
+                "GET", "/ignore", token,
+                params={"order_id": order_id, "account_identity": target_account},
+            )
+            if released.get("error"):
+                flash(f"Target privat terdeteksi, tetapi tugas gagal dilepas: {format_pr_error(released)}")
+            else:
+                flash("Target privat terdeteksi dari metadata PR.SOCIAL. Tugas dilepas otomatis.")
             return redirect(url_for("tasks"))
 
         set_active_order(target_account, {
