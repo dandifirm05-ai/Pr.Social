@@ -663,6 +663,84 @@ def get_services(token):
     raise ValueError("Format daftar layanan tidak sesuai.")
 
 
+def get_pr_account_health(token, usernames):
+    """Fetch authoritative Worker API account verdicts and current action limits."""
+    names = sorted({
+        str(name).strip().lstrip("@").lower()
+        for name in (usernames or [])
+        if str(name).strip()
+    })
+    if not names:
+        return {}, {}, set()
+
+    account_data = pr_api_request(
+        "GET", "/accounts", token,
+        params={"platform": "instagram", "page": 1, "limit": 500},
+    )
+    if isinstance(account_data, dict) and account_data.get("error"):
+        raise ValueError(format_pr_error(account_data))
+    account_rows = account_data.get("accounts", []) if isinstance(account_data, dict) else []
+    if not isinstance(account_rows, list):
+        raise ValueError("Format daftar akun PR.SOCIAL tidak sesuai.")
+    account_map = {
+        str(item.get("username", "")).strip().lower(): item
+        for item in account_rows
+        if isinstance(item, dict) and item.get("username")
+    }
+
+    limit_data = pr_api_request(
+        "GET", "/accounts/limits", token,
+        params={"usernames": ",".join(names)},
+    )
+    if isinstance(limit_data, dict) and limit_data.get("error"):
+        raise ValueError(format_pr_error(limit_data))
+    limit_rows = limit_data.get("accounts", []) if isinstance(limit_data, dict) else []
+    if not isinstance(limit_rows, list):
+        raise ValueError("Format batas akun PR.SOCIAL tidak sesuai.")
+    limit_map = {
+        str(item.get("username", "")).strip().lower(): item
+        for item in limit_rows
+        if isinstance(item, dict) and item.get("username")
+    }
+    not_linked = set()
+    for source in (account_data, limit_data):
+        if isinstance(source, dict) and isinstance(source.get("not_linked"), list):
+            not_linked.update(str(name).strip().lower() for name in source["not_linked"])
+    return account_map, limit_map, not_linked
+
+
+def get_pr_account_block_reason(username, action, account_map, limit_map, not_linked):
+    """Return a reason when PR.SOCIAL says this account must not take this action."""
+    key = str(username or "").strip().lstrip("@").lower()
+    if key in not_linked or key not in account_map:
+        return "belum terhubung ke Worker API PR.SOCIAL"
+
+    account = account_map[key]
+    if str(account.get("status", "active")).lower() != "active":
+        return f"status akun: {account.get('status')}"
+    if str(account.get("check_status", "")).lower() == "failed":
+        reason = account.get("check_reason")
+        return f"gagal pemeriksaan kualitas{': ' + str(reason) if reason else ''}"
+
+    action_key = str(action or "").strip().lower()
+    if action_key not in {"like", "follow"}:
+        return None
+    action_limits = limit_map.get(key, {}).get(action_key)
+    if not isinstance(action_limits, dict):
+        return None
+    try:
+        wait_seconds = max(0, int(action_limits.get("wait") or 0))
+    except (TypeError, ValueError):
+        wait_seconds = 0
+    # The API defines wait=0 as available now. The limit field describes
+    # which ceiling applies; it is not itself proof that the account is blocked.
+    if wait_seconds > 0:
+        limit_kind = str(action_limits.get("limit") or "").lower()
+        detail = f" ({limit_kind})" if limit_kind else ""
+        return f"limit {action_key} aktif{detail}, tunggu {wait_seconds} detik"
+    return None
+
+
 def is_valid_instagram_target_url(value):
     """Validate URL shape only; this cannot confirm that the target still exists."""
     if not isinstance(value, str) or not value.strip():
@@ -1500,7 +1578,29 @@ INSTAGRAM_PAGE = """
               </div>
               <div class="min-w-0">
                 <div class="text-sm font-bold text-white truncate">@{{ account.instagram_username }}</div>
-                <div class="text-[11px] text-slate-400">Username tersimpan</div>
+                {% set api_account = pr_account_map.get(account.instagram_username|lower, {}) %}
+                {% set api_limits = pr_limit_map.get(account.instagram_username|lower, {}) %}
+                <div class="text-[11px] text-slate-400">
+                  Worker API: {{ api_account.get('check_status', 'belum tersinkron') }} ·
+                  Like tunggu {{ api_limits.get('like', {}).get('wait', '-') }} dtk ·
+                  Follow tunggu {{ api_limits.get('follow', {}).get('wait', '-') }} dtk
+                </div>
+                {% if api_account.get('check_status') == 'failed' %}
+                  <div class="text-[10px] text-rose-300">Gagal cek: {{ api_account.get('check_reason') or 'alasan tidak tersedia' }}</div>
+                {% endif %}
+                {% set confirm_info = confirm_map.get(account.instagram_username|lower, {}) %}
+                {% if confirm_info.get('state') == 'waiting' %}
+                  <div class="text-[10px] text-amber-300">Konfirmasi: Like postingan PR.SOCIAL sebelum {{ confirm_info.get('until') or 'batas waktu' }}</div>
+                  {% if confirm_info.get('post_url') %}
+                    <a class="text-[10px] text-sky-300 underline break-all" href="{{ confirm_info.get('post_url') }}" target="_blank" rel="noopener noreferrer">Buka postingan konfirmasi</a>
+                  {% endif %}
+                {% elif confirm_info.get('state') == 'checking' %}
+                  <div class="text-[10px] text-sky-300">Pemeriksaan Like pertama · cek ulang {{ confirm_info.get('retry_after', 60) }} detik lagi</div>
+                {% elif confirm_info.get('state') == 'failed' %}
+                  <div class="text-[10px] text-rose-300">Like pertama belum terdeteksi · coba lagi {{ confirm_info.get('retry_after', 0) }} detik lagi</div>
+                {% elif confirm_info.get('state') == 'none' %}
+                  <div class="text-[10px] text-amber-300">Perlu Like pertama untuk konfirmasi akun</div>
+                {% endif %}
               </div>
             </div>
             {% set cstate = confirm_map.get(account.instagram_username|lower, {}).get('state', '') %}
@@ -1574,6 +1674,8 @@ def instagram():
         accounts = get_instagram_accounts()
         ig_oauth_ready = bool(INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET)
         confirm_map = {}
+        pr_account_map = {}
+        pr_limit_map = {}
         try:
             pr_token = get_pr_token()
             if pr_token and accounts:
@@ -1585,8 +1687,9 @@ def instagram():
                         for it in items:
                             if isinstance(it, dict) and it.get("username"):
                                 confirm_map[it["username"].lower()] = it
+                pr_account_map, pr_limit_map, _ = get_pr_account_health(pr_token, names)
         except (requests.RequestException, ValueError, RuntimeError):
-            pass
+            flash("Status pemeriksaan atau limit Worker API PR.SOCIAL belum dapat dimuat.")
 
         return page(
             INSTAGRAM_PAGE,
@@ -1594,6 +1697,8 @@ def instagram():
             accounts=accounts,
             ig_oauth_ready=ig_oauth_ready,
             confirm_map=confirm_map,
+            pr_account_map=pr_account_map,
+            pr_limit_map=pr_limit_map,
         )
     except (requests.RequestException, ValueError) as error:
         flash(str(error))
@@ -2232,24 +2337,58 @@ def task_take():
             flash("Hubungkan token PR.SOCIAL terlebih dahulu.")
             return redirect(url_for("connect"))
 
+        services = get_services(token)
+        selected_service = next(
+            (item for item in services if str(item.get("service_id", "")) == service_id),
+            None,
+        )
+        if not selected_service:
+            flash("Layanan tidak ditemukan atau sudah tidak aktif di Worker API PR.SOCIAL.")
+            return redirect(url_for("tasks"))
+        if str(selected_service.get("platform", "")).lower() != "instagram":
+            flash("Layanan ini bukan layanan Instagram. Pilih layanan Instagram untuk akun yang terhubung.")
+            return redirect(url_for("tasks"))
+        service_action = str(selected_service.get("action", "")).lower()
+
+        local_accounts = get_instagram_accounts()
+        local_names = [
+            item["instagram_username"]
+            for item in local_accounts
+            if item.get("instagram_username")
+        ]
+        account_map, limit_map, not_linked = get_pr_account_health(token, local_names)
         cooldowns = get_account_cooldowns()
+        if target_account != "ALL":
+            block_reason = get_pr_account_block_reason(
+                target_account, service_action, account_map, limit_map, not_linked
+            )
+            if block_reason:
+                flash(f"@{target_account} tidak diikutkan: {block_reason}.")
+                return redirect(url_for("tasks"))
+
         if target_account != "ALL" and target_account.lower() in cooldowns:
             remaining = max(1, int((cooldowns[target_account.lower()] - time.time() + 59) // 60))
             flash(f"@{target_account} sedang cooldown. Coba lagi dalam sekitar {remaining} menit.")
             return redirect(url_for("tasks"))
 
         if target_account == "ALL":
-            accounts = get_instagram_accounts()
             orders_map = get_active_orders_map()
-            free_names = [
-                a["instagram_username"]
-                for a in accounts
-                if a.get("instagram_username")
-                and a["instagram_username"].lower() not in orders_map
-                and a["instagram_username"].lower() not in cooldowns
-            ]
+            free_names = []
+            skipped_health = []
+            for item in local_accounts:
+                uname = item.get("instagram_username", "")
+                if not uname or uname.lower() in orders_map or uname.lower() in cooldowns:
+                    continue
+                block_reason = get_pr_account_block_reason(
+                    uname, service_action, account_map, limit_map, not_linked
+                )
+                if block_reason:
+                    skipped_health.append(f"@{uname}: {block_reason}")
+                    continue
+                free_names.append(uname)
             if not free_names:
-                flash("Semua akun Instagram kamu saat ini sudah memegang tugas aktif.")
+                detail = (" Catatan: " + " | ".join(skipped_health[:3])) if skipped_health else ""
+                flash("Tidak ada akun yang memenuhi syarat untuk layanan ini (aktif, tidak limit, dan lolos pemeriksaan Worker API)." + detail)
                 return redirect(url_for("tasks"))
 
             got = 0
@@ -2300,7 +2439,9 @@ def task_take():
                 })
                 got += 1
 
-            msg = f"Berhasil mengambil {got} tugas untuk akun bebas."
+            msg = f"Berhasil mengambil {got} tugas untuk akun bebas yang lolos pemeriksaan Worker API."
+            if skipped_health:
+                errors.extend(skipped_health[:3])
             if errors:
                 msg += " Catatan: " + " | ".join(errors[:2])
             flash(msg)
