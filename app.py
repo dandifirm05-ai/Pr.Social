@@ -1316,25 +1316,6 @@ def dashboard():
             checking_count += 1
             reward_on_check += reward
 
-    # PR.SOCIAL's documented /accounts endpoint exposes cumulative completed
-    # tasks per linked Instagram account, including tasks before local logging.
-    try:
-        stats_token = get_pr_token()
-        if stats_token:
-            account_stats = pr_api_request(
-                "GET", "/accounts", stats_token,
-                params={"platform": "instagram", "page": 1, "limit": 500},
-            )
-            if isinstance(account_stats, dict) and not account_stats.get("error"):
-                api_completed = sum(
-                    max(0, int(item.get("tasks_completed") or 0))
-                    for item in account_stats.get("accounts", [])
-                    if isinstance(item, dict)
-                )
-                success_count = max(success_count, api_completed)
-    except (requests.RequestException, ValueError, RuntimeError, TypeError):
-        pass
-
     email = current_user().get("email", "")
     short_name = email.split("@")[0] if "@" in email else (email or "Pengguna")
 
