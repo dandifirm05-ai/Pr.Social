@@ -1268,32 +1268,53 @@ def dashboard():
         "REPORTED", "PENDING", "CHECKING", "ON CHECK", "ON_CHECK",
         "PROCESSING", "IN REVIEW", "WAITING", "QUEUED",
     }
-    # Worker activity is recorded in this user's session by append_task_log().
-    # Do not query an unrelated/non-populated Supabase table for dashboard totals.
-    all_logs = session.get("task_log", [])
-    if isinstance(all_logs, list):
-        recent_logs = all_logs[:15]
-        latest_by_order = {}
-        for lg in all_logs:
-            if not isinstance(lg, dict):
-                continue
-            order_key = str(lg.get("order_id") or lg.get("task_id") or "").strip()
-            if not order_key:
-                continue
-            if order_key not in latest_by_order:
-                latest_by_order[order_key] = lg
+    # Read durable task history first; merge the browser session as a short-term fallback.
+    all_logs = []
+    try:
+        log_resp = db_request(
+            "GET",
+            "task_logs",
+            params={
+                "select": "id,task_id,account_name,instagram_username,order_id,status,message,created_at,executed_at",
+                "user_id": f"eq.{current_user()['id']}",
+                "order": "created_at.desc",
+                "limit": "5000",
+            },
+        )
+        if log_resp.ok and isinstance(log_resp.json(), list):
+            all_logs = log_resp.json()
+    except (requests.RequestException, ValueError, RuntimeError):
+        all_logs = []
 
-        for lg in latest_by_order.values():
-            status = str(lg.get("status", "")).strip().upper().replace("-", " ").replace("_", " ")
-            msg = str(lg.get("message", ""))
-            m_rew = re.search(r"\\$([0-9]+(?:\\.[0-9]+)?)", msg)
-            reward = float(m_rew.group(1)) if m_rew else 0.0
-            if status in completed_statuses:
-                success_count += 1
-                total_reward += reward
-            elif status in checking_statuses:
-                checking_count += 1
-                reward_on_check += reward
+    session_logs = session.get("task_log", [])
+    if isinstance(session_logs, list):
+        all_logs = session_logs + all_logs
+    recent_logs = all_logs[:15]
+
+    # A batch order can be assigned to several accounts, so deduplicate by pair.
+    latest_by_order_account = {}
+    for lg in all_logs:
+        if not isinstance(lg, dict):
+            continue
+        order_key = str(lg.get("order_id") or lg.get("task_id") or "").strip()
+        account_key = str(lg.get("account_name") or lg.get("instagram_username") or lg.get("account") or lg.get("account_identity") or "").strip().lower()
+        if not order_key:
+            continue
+        pair_key = (order_key, account_key)
+        if pair_key not in latest_by_order_account:
+            latest_by_order_account[pair_key] = lg
+
+    for lg in latest_by_order_account.values():
+        status = str(lg.get("status", "")).strip().upper().replace("-", " ").replace("_", " ")
+        msg = str(lg.get("message", ""))
+        m_rew = re.search(r"\$([0-9]+(?:\.[0-9]+)?)", msg)
+        reward = float(m_rew.group(1)) if m_rew else 0.0
+        if status in completed_statuses:
+            success_count += 1
+            total_reward += reward
+        elif status in checking_statuses:
+            checking_count += 1
+            reward_on_check += reward
 
     email = current_user().get("email", "")
     short_name = email.split("@")[0] if "@" in email else (email or "Pengguna")
@@ -2390,14 +2411,36 @@ def pop_active_order(account):
 
 
 def append_task_log(order_id, account, status, message):
-    logs = session.get("task_log", [])
-    logs.insert(0, {
+    log_entry = {
         "order_id": order_id,
         "account": account,
         "status": status,
         "message": message,
-    })
+    }
+    logs = session.get("task_log", [])
+    logs.insert(0, log_entry)
     session["task_log"] = logs[:20]
+
+    # Persist activity so dashboard totals survive session expiry and deployments.
+    user = current_user() or {}
+    if user.get("id"):
+        try:
+            response = db_request(
+                "POST",
+                "task_logs",
+                json={
+                    "user_id": user["id"],
+                    "order_id": order_id,
+                    "account_name": account,
+                    "instagram_username": account,
+                    "status": status,
+                    "message": message,
+                },
+            )
+            if not response.ok:
+                app.logger.warning("Gagal menyimpan task log ke database: %s", response.text[:300])
+        except (requests.RequestException, RuntimeError, ValueError) as error:
+            app.logger.warning("Gagal menyimpan task log: %s", error)
 
 @app.route("/tasks")
 def tasks():
@@ -3046,8 +3089,14 @@ def task_auto_execute():
                 reward = chk.get("reward")
                 if reward is None:
                     reward = task.get("reward")
-                ok_m = "Terverifikasi (/check)" + (f" · +${reward}" if reward is not None else "")
-                append_task_log(order_id, uname, "selesai", ok_m)
+                check_status = str(chk.get("status") or "completed").strip().lower()
+                if check_status in {"on_check", "pending", "checking", "reported", "queued", "processing"}:
+                    log_status = "on_check"
+                    ok_m = "Menunggu pemeriksaan PR.SOCIAL" + (f" · Pending: ${reward}" if reward is not None else "")
+                else:
+                    log_status = "selesai"
+                    ok_m = "Terverifikasi (/check)" + (f" · +${reward}" if reward is not None else "")
+                append_task_log(order_id, uname, log_status, ok_m)
                 return jsonify({"message": f"Order #{order_id} (@{uname}) {ok_m}", "reload": True})
             if ig_status == "BROKEN":
                 pr_api_request("GET", "/cancel", token, params={"order_id": order_id, "account_identity": uname})
