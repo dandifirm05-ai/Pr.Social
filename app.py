@@ -2448,7 +2448,24 @@ def task_cancel():
             params={"order_id": active_order["id"], "account_identity": active_order["account"]},
         )
         if data.get("error"):
-            flash(format_pr_error(data))
+            error_code = str(data.get("error", "")).strip()
+            if error_code == "order_not_taken":
+                # PR.SOCIAL says this order has expired (10-minute limit) or was
+                # already reported. It is no longer cancellable, so clear only
+                # the stale local session entry; do not claim the cancel succeeded.
+                pop_active_order(active_order["account"])
+                append_task_log(
+                    active_order["id"],
+                    active_order["account"],
+                    "kedaluwarsa",
+                    "Dibersihkan dari daftar aktif lokal: PR.SOCIAL menyatakan tugas sudah kedaluwarsa atau sudah dilaporkan. Status server tidak diubah.",
+                )
+                flash(
+                    f"Tugas #{active_order['id']} (@{active_order['account']}) sudah kedaluwarsa "
+                    "atau pernah dilaporkan di PR.SOCIAL. Entri aktif lokal dibersihkan; status server tidak diubah."
+                )
+            else:
+                flash(format_pr_error(data))
         else:
             append_task_log(active_order["id"], active_order["account"], "link rusak", "Dilaporkan via /cancel.")
             pop_active_order(active_order["account"])
