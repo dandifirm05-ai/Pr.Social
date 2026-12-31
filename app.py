@@ -1119,6 +1119,7 @@ DASHBOARD_PAGE = """
       <div class="text-[10px] sm:text-[11px] text-amber-50/90">Belum masuk penghasilan</div>
     </div>
   </div>
+  <div class="card-panel rounded-2xl p-4 sm:p-5 space-y-4">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <div>
         <h2 class="text-sm sm:text-base font-bold text-white">⚡ Koneksi &amp; Layanan PR.SOCIAL</h2>
