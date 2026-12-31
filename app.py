@@ -2018,37 +2018,14 @@ TASKS_PAGE = """
       </form>
       <div class="mt-4 border-t border-white/10 pt-4 space-y-3">
         <div>
-          <h3 class="text-xs font-bold text-white">Jeda akun yang terkena limit</h3>
-          <p class="text-[11px] text-slate-400 mt-1">Akun yang dijeda tidak akan dipilih saat mengambil tugas, termasuk mode Semua Akun.</p>
+          <h3 class="text-xs font-bold text-white">Deteksi limit otomatis</h3>
+          <p class="text-[11px] text-slate-400 mt-1">Akun otomatis masuk ruang tunggu saat PR.SOCIAL mengembalikan status account_limit atau account_paused. Akun akan dipilih kembali setelah masa tunggu berakhir.</p>
         </div>
-        <form method="POST" action="{{ url_for('task_cooldown') }}" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-          <select name="account_identity" required class="w-full px-3 py-2 rounded-xl text-xs bg-midnight-950 border border-violet-500/25 text-white">
-            <option value="">Pilih akun untuk dijeda</option>
-            {% for account in accounts %}
-              <option value="{{ account.instagram_username }}">@{{ account.instagram_username }}</option>
-            {% endfor %}
-          </select>
-          <select name="hours" class="w-full px-3 py-2 rounded-xl text-xs bg-midnight-950 border border-violet-500/25 text-white">
-            <option value="1">1 jam</option>
-            <option value="6">6 jam</option>
-            <option value="12">12 jam</option>
-            <option value="24" selected>24 jam</option>
-            <option value="48">48 jam</option>
-            <option value="72">72 jam</option>
-          </select>
-          <button type="submit" class="py-2 px-3 rounded-xl text-xs font-bold border border-amber-400/30 text-amber-200">Aktifkan Cooldown</button>
-        </form>
         {% for account in accounts %}
           {% set expiry = account_cooldowns.get(account.instagram_username|lower) %}
           {% if expiry %}
-            <div class="flex items-center justify-between gap-2 rounded-xl bg-amber-400/10 border border-amber-400/20 px-3 py-2">
-              <span class="text-xs text-amber-200">@{{ account.instagram_username }} · cooldown aktif sampai {{ expiry|int }}</span>
-              <form method="POST" action="{{ url_for('task_cooldown_clear') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-                <input type="hidden" name="account_identity" value="{{ account.instagram_username }}" />
-                <button type="submit" class="text-[11px] font-bold text-white underline">Aktifkan kembali</button>
-              </form>
+            <div class="rounded-xl bg-amber-400/10 border border-amber-400/20 px-3 py-2">
+              <span class="text-xs text-amber-200">@{{ account.instagram_username }} · otomatis dijeda sampai {{ expiry|int }}</span>
             </div>
           {% endif %}
         {% endfor %}
@@ -2319,50 +2296,6 @@ def task_take():
     except (requests.RequestException, ValueError, RuntimeError) as error:
         flash(str(error))
 
-    return redirect(url_for("tasks"))
-
-
-@app.route("/tasks/cooldown", methods=["POST"])
-def task_cooldown():
-    if not current_user():
-        return redirect(url_for("login"))
-
-    account = request.form.get("account_identity", "").strip().lstrip("@")
-    try:
-        hours = int(request.form.get("hours", "24"))
-    except (TypeError, ValueError):
-        hours = 0
-    allowed_hours = {1, 6, 12, 24, 48, 72}
-    if not account or hours not in allowed_hours:
-        flash("Pilih akun dan durasi cooldown yang valid.")
-        return redirect(url_for("tasks"))
-
-    known_accounts = {
-        str(a.get("instagram_username", "")).lower()
-        for a in get_instagram_accounts()
-        if a.get("instagram_username")
-    }
-    if account.lower() not in known_accounts:
-        flash("Akun tidak ditemukan pada daftar akun yang terhubung.")
-        return redirect(url_for("tasks"))
-
-    cooldowns = get_account_cooldowns()
-    cooldowns[account.lower()] = int(time.time()) + hours * 3600
-    session["account_cooldowns"] = cooldowns
-    flash(f"@{account} dijeda selama {hours} jam dan tidak akan dipakai mengambil tugas.")
-    return redirect(url_for("tasks"))
-
-
-@app.route("/tasks/cooldown/clear", methods=["POST"])
-def task_cooldown_clear():
-    if not current_user():
-        return redirect(url_for("login"))
-
-    account = request.form.get("account_identity", "").strip().lstrip("@")
-    cooldowns = get_account_cooldowns()
-    cooldowns.pop(account.lower(), None)
-    session["account_cooldowns"] = cooldowns
-    flash(f"Cooldown @{account} dihapus. Akun dapat dipilih kembali.")
     return redirect(url_for("tasks"))
 
 
