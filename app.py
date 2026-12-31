@@ -2331,6 +2331,9 @@ def task_take():
         if not selected_service:
             flash("Layanan tidak ditemukan atau sudah tidak aktif di Worker API PR.SOCIAL.")
             return redirect(url_for("tasks"))
+        if str(selected_service.get("platform", "")).lower() != "instagram":
+            flash("Layanan ini bukan layanan Instagram. Pilih layanan Instagram untuk akun yang terhubung.")
+            return redirect(url_for("tasks"))
         service_action = str(selected_service.get("action", "")).lower()
 
         local_accounts = get_instagram_accounts()
