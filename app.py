@@ -732,11 +732,12 @@ def get_pr_account_block_reason(username, action, account_map, limit_map, not_li
         wait_seconds = max(0, int(action_limits.get("wait") or 0))
     except (TypeError, ValueError):
         wait_seconds = 0
-    limit_kind = str(action_limits.get("limit") or "").lower()
-    if wait_seconds > 0 or limit_kind in {"pace", "hour", "day", "rest"}:
-        if wait_seconds:
-            return f"limit {action_key} aktif, tunggu {wait_seconds} detik"
-        return f"limit {action_key} aktif ({limit_kind})"
+    # The API defines wait=0 as available now. The limit field describes
+    # which ceiling applies; it is not itself proof that the account is blocked.
+    if wait_seconds > 0:
+        limit_kind = str(action_limits.get("limit") or "").lower()
+        detail = f" ({limit_kind})" if limit_kind else ""
+        return f"limit {action_key} aktif{detail}, tunggu {wait_seconds} detik"
     return None
 
 
