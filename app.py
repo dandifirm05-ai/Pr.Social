@@ -1097,6 +1097,18 @@ DASHBOARD_PAGE = """
     {% endif %}
   </div>
 
+  <div class="card-panel rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div>
+      <div class="text-xs font-semibold text-slate-300">Saldo PR.SOCIAL</div>
+      <div class="text-2xl font-extrabold text-white mt-1">Cek di PR.SOCIAL</div>
+      <p class="text-[11px] text-slate-400 mt-1">Worker API v1 tidak menyediakan endpoint saldo. Angka reward lokal bukan saldo yang bisa ditarik.</p>
+    </div>
+    <a href="https://pr.social/" target="_blank" rel="noopener noreferrer"
+       class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold btn-primary text-white shrink-0">
+      Saldo &amp; Tarik Saldo <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+    </a>
+  </div>
+
   <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
     <a href="{{ url_for('instagram') }}" class="kpi-blue rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
       <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0">
