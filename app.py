@@ -2467,7 +2467,13 @@ def task_take():
     if not current_user():
         return redirect(url_for("login"))
 
-    target_account = request.form.get("account_identity", "").strip().lstrip("@")
+    target_account = request.form.get("account_identity", "").strip()
+    if target_account.upper() != "ALL":
+        normalized_target = normalize_instagram_username(target_account)
+        if not normalized_target:
+            flash("Username Instagram tidak valid. Masukkan username saja tanpa URL atau spasi.")
+            return redirect(url_for("tasks"))
+        target_account = normalized_target
     service_id = request.form.get("service_id", "").strip()
     if not target_account or not service_id.isdigit():
         flash("Pilih akun Instagram dan layanan yang valid.")
