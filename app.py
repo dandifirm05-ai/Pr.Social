@@ -646,6 +646,40 @@ def normalize_instagram_username(value):
     return username
 
 
+def instagram_confirmation_block_reason(item, action):
+    """Apply PR.SOCIAL's documented confirmation state machine before taking work."""
+    if not isinstance(item, dict):
+        return "status konfirmasi tidak tersedia; akun ditahan demi keamanan"
+    state = str(item.get("state", "")).strip().lower()
+    action = str(action or "").strip().lower()
+    try:
+        retry_after = max(0, int(item.get("retry_after") or 0))
+    except (TypeError, ValueError):
+        retry_after = 0
+
+    if state == "confirmed":
+        return None if action != "like" else "sudah terkonfirmasi; tidak perlu tugas Like ujian lagi"
+    if state == "none":
+        return None if action == "like" else "belum terkonfirmasi; hanya boleh mengambil Like pertama"
+    if state == "failed":
+        if action != "like":
+            return "konfirmasi Like sebelumnya gagal; Follow belum diizinkan"
+        if retry_after:
+            return f"Like ujian gagal terlihat; tunggu {retry_after} detik sebelum mencoba lagi"
+        return None
+    if state == "waiting":
+        until = item.get("until")
+        post_url = item.get("post_url")
+        detail = f" Like post konfirmasi: {post_url}." if post_url else ""
+        if until:
+            detail += f" Batas waktu: {until}."
+        return "sedang menunggu Like pada post konfirmasi PR.SOCIAL." + detail
+    if state == "checking":
+        wait = retry_after or 60
+        return f"Like pertama sedang diperiksa; coba lagi setelah {wait} detik"
+    return "status konfirmasi tidak dikenal; akun ditahan dan tidak mengambil tugas"
+
+
 def pr_api_request(method, path, token, params=None, json_body=None, timeout=30):
     if not token:
         raise ValueError("Token PR.SOCIAL belum diisi.")
@@ -2463,17 +2497,29 @@ def task_take():
             return redirect(url_for("tasks"))
 
         local_accounts = get_instagram_accounts()
-        confirm_data = pr_get_instagram_confirm(token, usernames=[target_account])
-        confirm_rows = (confirm_data.get("accounts") or confirm_data.get("confirm") or []) if isinstance(confirm_data, dict) else []
-        confirm_item = next((x for x in confirm_rows if isinstance(x, dict) and str(x.get("username", "")).lower() == target_account.lower()), {})
-        if confirm_item.get("state") == "confirmed":
-            flash(f"@{target_account} sudah terkonfirmasi. Gunakan menu Follow Otomatis.")
-            return redirect(url_for("follow_automatic"))
         local_names = [
             item["instagram_username"]
             for item in local_accounts
             if item.get("instagram_username")
         ]
+        confirm_data = pr_get_instagram_confirm(token, usernames=local_names if target_account == "ALL" else [target_account])
+        if not isinstance(confirm_data, dict) or confirm_data.get("error"):
+            flash("Gagal membaca status konfirmasi PR.SOCIAL. Tidak ada tugas yang diambil; coba lagi setelah API normal.")
+            return redirect(url_for("tasks"))
+        confirm_rows = confirm_data.get("accounts") or []
+        if not isinstance(confirm_rows, list):
+            flash("Format status konfirmasi PR.SOCIAL tidak valid. Tidak ada tugas yang diambil.")
+            return redirect(url_for("tasks"))
+        confirm_map = {
+            str(x.get("username", "")).strip().lower(): x
+            for x in confirm_rows if isinstance(x, dict) and x.get("username")
+        }
+        if target_account != "ALL":
+            confirm_item = confirm_map.get(target_account.lower())
+            reason = instagram_confirmation_block_reason(confirm_item, service_action)
+            if reason:
+                flash(f"@{target_account}: {reason}.")
+                return redirect(url_for("follow_automatic") if confirm_item and confirm_item.get("state") == "confirmed" else url_for("tasks"))
         account_map, limit_map, not_linked = get_pr_account_health(token, local_names)
         cooldowns = get_account_cooldowns()
         if target_account != "ALL":
@@ -2502,6 +2548,11 @@ def task_take():
                 )
                 if block_reason:
                     skipped_health.append(f"@{uname}: {block_reason}")
+                    continue
+                confirm_item = confirm_map.get(uname.lower())
+                confirm_reason = instagram_confirmation_block_reason(confirm_item, service_action)
+                if confirm_reason:
+                    skipped_health.append(f"@{uname}: {confirm_reason}")
                     continue
                 free_names.append(uname)
             if not free_names:
