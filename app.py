@@ -3043,6 +3043,8 @@ def task_auto_execute():
                         append_task_log(order_id, uname, "gagal check", format_pr_error(chk))
                     return jsonify({"message": f"Order #{order_id} (@{uname}): {format_pr_error(chk)}", "reload": True})
                 reward = chk.get("reward")
+                if reward is None:
+                    reward = task.get("reward")
                 ok_m = "Terverifikasi (/check)" + (f" · +${reward}" if reward is not None else "")
                 append_task_log(order_id, uname, "selesai", ok_m)
                 return jsonify({"message": f"Order #{order_id} (@{uname}) {ok_m}", "reload": True})
