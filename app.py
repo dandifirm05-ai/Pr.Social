@@ -224,6 +224,81 @@ BASE = """<!DOCTYPE html>
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(139, 92, 246, 0.3); border-radius: 999px; }
+
+    /* PR.SOCIAL UI refresh — original CSS, no third-party runtime dependency */
+    :root {
+      --ui-glass: rgba(20, 25, 54, .68);
+      --ui-border: rgba(167, 139, 250, .22);
+      --ui-shadow: 0 18px 48px -24px rgba(0, 0, 0, .78);
+    }
+    .card-panel {
+      background: linear-gradient(145deg, rgba(28, 34, 72, .78), rgba(13, 17, 39, .88));
+      border-color: var(--ui-border);
+      box-shadow: var(--ui-shadow), inset 0 1px 0 rgba(255,255,255,.045);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      transition: border-color .22s ease, box-shadow .22s ease, transform .22s ease;
+    }
+    .card-panel:hover {
+      border-color: rgba(167, 139, 250, .34);
+      box-shadow: 0 22px 54px -26px rgba(76, 29, 149, .48), inset 0 1px 0 rgba(255,255,255,.06);
+    }
+    .sidebar-panel {
+      background: linear-gradient(180deg, rgba(13, 16, 38, .96), rgba(8, 10, 27, .98));
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .kpi-blue, .kpi-green, .kpi-purple, .kpi-gold {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,.12);
+      transition: transform .2s ease, filter .2s ease, box-shadow .2s ease;
+    }
+    .kpi-blue::after, .kpi-green::after, .kpi-purple::after, .kpi-gold::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background: linear-gradient(120deg, rgba(255,255,255,.15), transparent 42%);
+      opacity: .7;
+    }
+    .kpi-blue:hover, .kpi-green:hover, .kpi-purple:hover, .kpi-gold:hover {
+      transform: translateY(-3px);
+      filter: saturate(1.08) brightness(1.04);
+    }
+    .btn-primary, button[type="submit"], #btnToggleAuto {
+      transition: transform .18s ease, filter .18s ease, box-shadow .18s ease;
+    }
+    .btn-primary:hover, button[type="submit"]:hover, #btnToggleAuto:hover {
+      filter: brightness(1.09);
+      box-shadow: 0 12px 28px -10px rgba(124, 58, 237, .65);
+    }
+    a, button, select, input { -webkit-tap-highlight-color: transparent; }
+    input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+      outline: 2px solid rgba(167, 139, 250, .9);
+      outline-offset: 3px;
+    }
+    .nav-active { box-shadow: 0 8px 22px -8px rgba(124, 58, 237, .72); }
+    .fade-up { animation: uiEnter .34s cubic-bezier(.2,.75,.25,1) both; }
+    @keyframes uiEnter {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+      }
+    }
+    @media (max-width: 640px) {
+      .card-panel { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+      .kpi-blue:hover, .kpi-green:hover, .kpi-purple:hover, .kpi-gold:hover { transform: none; }
+    }
+
   </style>
 </head>
 <body class="app-bg min-h-screen text-slate-100">
