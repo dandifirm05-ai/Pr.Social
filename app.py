@@ -346,7 +346,10 @@ BASE = """<!DOCTYPE html>
           <i data-lucide="instagram" class="w-4 h-4 shrink-0"></i><span>Akun Instagram</span>
         </a>
         <a href="{{ url_for('tasks') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'tasks' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
-          <i data-lucide="clipboard-list" class="w-4 h-4 shrink-0"></i><span>Tugas Saya</span>
+          <i data-lucide="clipboard-list" class="w-4 h-4 shrink-0"></i><span>Tugas Manual</span>
+        </a>
+        <a href="{{ url_for('follow_automatic') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'follow-auto' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
+          <i data-lucide="users" class="w-4 h-4 shrink-0"></i><span>Follow Otomatis</span>
         </a>
         <a href="{{ url_for('services') }}" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all {% if active == 'services' %}nav-active{% else %}text-slate-300 hover:bg-white/5 hover:text-white{% endif %}">
           <i data-lucide="layers" class="w-4 h-4 shrink-0"></i><span>Layanan & Reward</span>
@@ -402,7 +405,10 @@ BASE = """<!DOCTYPE html>
           <i data-lucide="instagram" class="w-4 h-4"></i><span>Akun</span>
         </a>
         <a href="{{ url_for('tasks') }}" class="py-2.5 flex flex-col items-center gap-0.5 {% if active == 'tasks' %}text-violet-300 font-semibold{% else %}text-slate-400{% endif %}">
-          <i data-lucide="clipboard-list" class="w-4 h-4"></i><span>Tugas</span>
+          <i data-lucide="clipboard-list" class="w-4 h-4"></i><span>Manual</span>
+        </a>
+        <a href="{{ url_for('follow_automatic') }}" class="py-2.5 flex flex-col items-center gap-0.5 {% if active == 'follow-auto' %}text-violet-300 font-semibold{% else %}text-slate-400{% endif %}">
+          <i data-lucide="users" class="w-4 h-4"></i><span>Follow</span>
         </a>
         <a href="{{ url_for('connect') }}" class="py-2.5 flex flex-col items-center gap-0.5 {% if active == 'connect' %}text-violet-300 font-semibold{% else %}text-slate-400{% endif %}">
           <i data-lucide="plug-zap" class="w-4 h-4"></i><span>API</span>
@@ -1854,6 +1860,77 @@ def instagram_sync():
     return redirect(url_for("instagram"))
 
 
+
+FOLLOW_AUTOMATIC_PAGE = """
+<div class="space-y-4 fade-up">
+  <div>
+    <h1 class="text-xl font-extrabold text-white">Follow Otomatis</h1>
+    <p class="text-xs text-slate-400 mt-1">Daftar akun yang sudah dikonfirmasi oleh Worker API PR.SOCIAL.</p>
+  </div>
+  <div class="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+    Akun hanya masuk ke daftar ini jika status konfirmasi resmi bernilai <b>confirmed</b>. Pengaturan jeda disimpan di perangkat ini. Eksekusi Follow tetap melalui mekanisme resmi PR.SOCIAL.
+  </div>
+  <div class="card-panel rounded-2xl p-4 space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-bold text-white">Akun terverifikasi</h2>
+      <span class="text-xs text-emerald-300">{{ verified_accounts|length }} akun</span>
+    </div>
+    {% if verified_accounts %}
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {% for account in verified_accounts %}
+        <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <b class="text-sm text-white">@{{ account.instagram_username }}</b>
+            <span class="text-[10px] text-emerald-300">Terkonfirmasi</span>
+          </div>
+          <label class="block text-[11px] text-slate-400" for="delay-{{ loop.index }}">Jeda akun</label>
+          <select id="delay-{{ loop.index }}" data-account="{{ account.instagram_username|lower }}" class="account-delay w-full rounded-lg bg-midnight-950 border border-violet-500/25 p-2 text-xs text-white">
+            <option value="15">15 detik</option><option value="30">30 detik</option><option value="60">60 detik</option><option value="120">2 menit</option><option value="300">5 menit</option>
+          </select>
+          <a href="{{ account.profile_url }}" target="_blank" rel="noopener noreferrer" class="text-xs text-sky-300 underline">Buka profil</a>
+        </div>
+      {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-xs text-slate-400 py-5 text-center">Belum ada akun berstatus confirmed. Selesaikan proses Like pertama di Tugas Manual terlebih dahulu.</p>
+    {% endif %}
+  </div>
+  <div class="text-[11px] text-slate-500">Jeda per akun hanya preferensi tampilan lokal; belum mengubah worker atau menjalankan interaksi Instagram.</div>
+</div>
+<script>
+(function(){
+  document.querySelectorAll('.account-delay').forEach(function(el){
+    var key='prsocial_follow_delay_'+el.dataset.account;
+    var saved=localStorage.getItem(key);
+    if(saved && Array.from(el.options).some(function(o){return o.value===saved;})) el.value=saved;
+    el.addEventListener('change',function(){localStorage.setItem(key,el.value);});
+  });
+})();
+</script>
+"""
+
+
+@app.route("/follow-otomatis")
+def follow_automatic():
+    if not current_user():
+        return redirect(url_for("login"))
+    verified_accounts = []
+    try:
+        token = get_pr_token()
+        accounts = get_instagram_accounts()
+        if token and accounts:
+            names = [a["instagram_username"] for a in accounts if a.get("instagram_username")]
+            data = pr_get_instagram_confirm(token, usernames=names)
+            rows = (data.get("accounts") or data.get("confirm") or []) if isinstance(data, dict) else []
+            confirmed = {str(x.get("username", "")).lower() for x in rows if isinstance(x, dict) and x.get("username") and x.get("state") == "confirmed"}
+            verified_accounts = [a for a in accounts if a.get("instagram_username", "").lower() in confirmed]
+    except (requests.RequestException, ValueError, RuntimeError):
+        flash("Gagal memuat status konfirmasi Worker API. Daftar akun tidak ditampilkan agar status tidak salah.")
+    return page(FOLLOW_AUTOMATIC_PAGE, active="follow-auto", verified_accounts=verified_accounts)
+
+
+
+
 # ==================================================
 # TASKS WORKFLOW (MULTI-ACCOUNT + WEB AUTO-LOOP)
 # ==================================================
@@ -2299,13 +2376,25 @@ def tasks():
         all_services = get_services(token)
         ig_services = [
             s for s in all_services
-            if isinstance(s, dict) and str(s.get("platform", "")).lower() == "instagram"
+            if isinstance(s, dict)
+            and str(s.get("platform", "")).lower() == "instagram"
+            and str(s.get("action", "")).lower() == "like"
         ]
-        if not ig_services:
-            ig_services = [s for s in all_services if isinstance(s, dict)]
     except (requests.RequestException, ValueError):
         flash("Gagal memuat daftar layanan dari PR.SOCIAL.")
 
+    confirm_map = {}
+    try:
+        names = [a["instagram_username"] for a in accounts if a.get("instagram_username")]
+        if names:
+            cdata = pr_get_instagram_confirm(token, usernames=names)
+            items = (cdata.get("accounts") or cdata.get("confirm") or []) if isinstance(cdata, dict) else []
+            if isinstance(items, list):
+                confirm_map = {str(it.get("username", "")).lower(): it for it in items if isinstance(it, dict) and it.get("username")}
+    except (requests.RequestException, ValueError, RuntimeError):
+        flash("Status konfirmasi Worker API gagal dimuat; pengambilan tugas manual dinonaktifkan sementara.")
+        confirm_map = {}
+    accounts = [a for a in accounts if confirm_map.get(a.get("instagram_username", "").lower(), {}).get("state") != "confirmed"]
     orders_map = get_active_orders_map()
     cooldowns = get_account_cooldowns()
     return page(
@@ -2316,6 +2405,7 @@ def tasks():
         active_orders=list(orders_map.values()),
         busy_accounts=set(orders_map.keys()),
         account_cooldowns=cooldowns,
+        confirm_map=confirm_map,
         task_log=session.get("task_log", []),
     )
 
@@ -2349,8 +2439,17 @@ def task_take():
             flash("Layanan ini bukan layanan Instagram. Pilih layanan Instagram untuk akun yang terhubung.")
             return redirect(url_for("tasks"))
         service_action = str(selected_service.get("action", "")).lower()
+        if service_action != "like":
+            flash("Tugas Manual hanya menerima layanan Like untuk proses konfirmasi akun.")
+            return redirect(url_for("tasks"))
 
         local_accounts = get_instagram_accounts()
+        confirm_data = pr_get_instagram_confirm(token, usernames=[target_account])
+        confirm_rows = (confirm_data.get("accounts") or confirm_data.get("confirm") or []) if isinstance(confirm_data, dict) else []
+        confirm_item = next((x for x in confirm_rows if isinstance(x, dict) and str(x.get("username", "")).lower() == target_account.lower()), {})
+        if confirm_item.get("state") == "confirmed":
+            flash(f"@{target_account} sudah terkonfirmasi. Gunakan menu Follow Otomatis.")
+            return redirect(url_for("follow_automatic"))
         local_names = [
             item["instagram_username"]
             for item in local_accounts
