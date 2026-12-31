@@ -658,22 +658,21 @@ def instagram_confirmation_block_reason(item, action):
         retry_after = 0
 
     if state == "confirmed":
-        return None if action != "like" else "sudah terkonfirmasi; tidak perlu tugas Like ujian lagi"
+        return None
     if state == "none":
-        return None if action == "like" else "belum terkonfirmasi; hanya boleh mengambil Like pertama"
+        return None if action == "like" else "belum terkonfirmasi; hanya tugas Like pertama yang diizinkan"
     if state == "failed":
         if action != "like":
             return "konfirmasi Like sebelumnya gagal; Follow belum diizinkan"
-        if retry_after:
-            return f"Like ujian gagal terlihat; tunggu {retry_after} detik sebelum mencoba lagi"
-        return None
+        wait = retry_after or 60
+        return f"Like ujian sebelumnya belum terlihat; coba Like pertama lagi setelah {wait} detik"
     if state == "waiting":
         until = item.get("until")
         post_url = item.get("post_url")
-        detail = f" Like post konfirmasi: {post_url}." if post_url else ""
+        detail = f" Like post konfirmasi PR.SOCIAL: {post_url}." if post_url else ""
         if until:
             detail += f" Batas waktu: {until}."
-        return "sedang menunggu Like pada post konfirmasi PR.SOCIAL." + detail
+        return "PR.SOCIAL sedang menunggu Like pada post konfirmasi; jangan ambil order lain." + detail
     if state == "checking":
         wait = retry_after or 60
         return f"Like pertama sedang diperiksa; coba lagi setelah {wait} detik"
