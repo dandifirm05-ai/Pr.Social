@@ -1275,7 +1275,7 @@ def dashboard():
             "GET",
             "task_logs",
             params={
-                "select": "*",
+                "select": "id,task_id,account_name,instagram_username,order_id,status,message,created_at,executed_at",
                 "user_id": f"eq.{current_user()['id']}",
                 "order": "created_at.desc",
                 "limit": "5000",
@@ -1297,7 +1297,7 @@ def dashboard():
         if not isinstance(lg, dict):
             continue
         order_key = str(lg.get("order_id") or lg.get("task_id") or "").strip()
-        account_key = str(lg.get("account") or lg.get("account_identity") or "").strip().lower()
+        account_key = str(lg.get("account_name") or lg.get("instagram_username") or lg.get("account") or lg.get("account_identity") or "").strip().lower()
         if not order_key:
             continue
         pair_key = (order_key, account_key)
@@ -2431,7 +2431,8 @@ def append_task_log(order_id, account, status, message):
                 json={
                     "user_id": user["id"],
                     "order_id": order_id,
-                    "account": account,
+                    "account_name": account,
+                    "instagram_username": account,
                     "status": status,
                     "message": message,
                 },
