@@ -124,6 +124,12 @@ def decrypt_token(token):
 BASE = """<!DOCTYPE html>
 <html lang="id" class="dark">
 <head>
+  <script async src="https://www.googletagmanager.com/gtm.js?id=AW-773791544"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>PR.SOCIAL Manager</title>
