@@ -2357,51 +2357,8 @@ def task_take():
             if item.get("instagram_username")
         ]
         account_map, limit_map, not_linked = get_pr_account_health(token, local_names)
-        confirm_data = pr_get_instagram_confirm(token, usernames=local_names)
-        if isinstance(confirm_data, dict) and confirm_data.get("error"):
-            raise ValueError(format_pr_error(confirm_data))
-        confirm_rows = confirm_data.get("accounts", []) if isinstance(confirm_data, dict) else []
-        confirm_map = {
-            str(item.get("username", "")).strip().lower(): item
-            for item in confirm_rows
-            if isinstance(item, dict) and item.get("username")
-        }
-        confirmation_required = bool(confirm_data.get("required", True)) if isinstance(confirm_data, dict) else True
-
-        def confirmation_block_reason(username):
-            if not confirmation_required:
-                return None
-            state = str(confirm_map.get(username.lower(), {}).get("state", "")).lower()
-            details = confirm_map.get(username.lower(), {})
-            if state == "confirmed":
-                return None
-            if state in {"none", "failed"}:
-                try:
-                    retry_after = max(0, int(details.get("retry_after") or 0))
-                except (TypeError, ValueError):
-                    retry_after = 0
-                if retry_after:
-                    return f"konfirmasi Instagram perlu menunggu {retry_after} detik"
-                if service_action == "like":
-                    return None
-                return "belum terkonfirmasi; hanya tugas Like pertama yang memenuhi syarat"
-            if state == "waiting":
-                until = details.get("until")
-                return f"sedang menunggu Like konfirmasi sebelum {until}" if until else "sedang menunggu Like konfirmasi"
-            if state == "checking":
-                try:
-                    retry_after = max(1, int(details.get("retry_after") or 60))
-                except (TypeError, ValueError):
-                    retry_after = 60
-                return f"Like pertama sedang diperiksa; cek lagi dalam {retry_after} detik"
-            return "status konfirmasi belum tersedia dari Worker API"
-
         cooldowns = get_account_cooldowns()
         if target_account != "ALL":
-            confirm_reason = confirmation_block_reason(target_account)
-            if confirm_reason:
-                flash(f"@{target_account} tidak diikutkan: {confirm_reason}.")
-                return redirect(url_for("tasks"))
             block_reason = get_pr_account_block_reason(
                 target_account, service_action, account_map, limit_map, not_linked
             )
@@ -2421,10 +2378,6 @@ def task_take():
             for item in local_accounts:
                 uname = item.get("instagram_username", "")
                 if not uname or uname.lower() in orders_map or uname.lower() in cooldowns:
-                    continue
-                confirm_reason = confirmation_block_reason(uname)
-                if confirm_reason:
-                    skipped_health.append(f"@{uname}: {confirm_reason}")
                     continue
                 block_reason = get_pr_account_block_reason(
                     uname, service_action, account_map, limit_map, not_linked
