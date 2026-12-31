@@ -577,20 +577,23 @@ PR_ERROR_MESSAGES = {
     "flood": "Permintaan terlalu cepat atau sedang masa tunggu.",
     "empty": "Belum ada tugas tersedia untuk akun dan layanan ini.",
     "service_id_invalid": "ID layanan tidak valid atau sudah tidak aktif.",
-    "account_identity_invalid": "Format username Instagram tidak valid.",
+    "account_identity_invalid": "Username Instagram tidak valid. Gunakan username saja (tanpa URL), 1–30 karakter: huruf, angka, titik, atau underscore.",
     "account_not_linked": "Akun belum terhubung ke API key PR.SOCIAL. Sinkronkan dulu di menu Akun Instagram.",
-    "account_check_pending": "Akun masih dalam antrean pengecekan kualitas PR.SOCIAL.",
-    "account_check_failed": "Akun gagal lolos pengecekan kualitas PR.SOCIAL.",
-    "order_not_taken": "Tugas sudah kedaluwarsa (lewat 10 menit) atau sudah dilaporkan.",
-    "completion_not_registered": "Tugas sudah ditutup/selesai sebelum laporan diterima.",
+    "account_check_pending": "Akun masih dalam antrean pengecekan kualitas PR.SOCIAL. Jangan minta tugas sampai pemeriksaan selesai.",
+    "account_check_failed": "Akun gagal lolos pemeriksaan kualitas PR.SOCIAL dan tidak boleh mengambil tugas.",
+    "order_not_taken": "Assignment sudah tidak dimiliki akun ini (kedaluwarsa 10 menit, sudah dilaporkan/dilepas, atau diambil dengan key lain). Hapus tugas lokal dan jangan kirim ulang laporannya.",
+    "completion_not_registered": "Tugas sudah ditutup/selesai sebelum laporan diterima. Sinkronkan status lalu ambil tugas baru.",
     "platform_invalid": "Platform tidak dikenal atau tidak aktif.",
-    "platform_not_allowed": "API key kamu belum dibuka untuk platform ini.",
-    "account_limit": "Akun Instagram mencapai batas jeda/jam/harian.",
-    "account_paused": "Akun Instagram sedang diistirahatkan sementara oleh PR.SOCIAL.",
-    "service_not_for_software": "Layanan ini tidak mendukung verifikasi otomatis (misalnya komentar/share).",
-    "account_not_confirmed": "Akun Instagram belum terkonfirmasi. Kerjakan 1 tugas Like pertama terlebih dahulu.",
-    "confirm_unavailable": "Saat ini tidak ada post konfirmasi yang tersedia. Coba ambil tugas Like biasa.",
-    "server_error": "Server PR.SOCIAL mengalami gangguan sementara. Coba lagi sebentar.",
+    "platform_not_allowed": "API key belum diizinkan untuk platform ini. Hentikan percobaan sampai PR.SOCIAL membuka aksesnya.",
+    "account_limit": "Akun Instagram mencapai batas pace/jam/harian. Masukkan akun ke cooldown sesuai retry_after.",
+    "account_paused": "Akun Instagram sedang diistirahatkan PR.SOCIAL. Masukkan akun ke cooldown sesuai retry_after.",
+    "service_not_for_software": "Layanan ini tidak mendukung pengerjaan oleh software.",
+    "account_not_confirmed": "Akun belum terkonfirmasi. Untuk status none/failed, hanya ambil tugas Like pertama; jangan ambil Follow. Jika waiting/checking, tunggu retry_after atau selesaikan post konfirmasi.",
+    "confirm_unavailable": "Tidak ada post konfirmasi yang tersedia. Coba lagi nanti atau ambil tugas Like pertama jika tersedia.",
+    "reports_required": "Bot mengirim /report tanpa item laporan. Jangan panggil /report jika daftar reports kosong.",
+    "invalid_item": "Salah satu item /report tidak memiliki order_id numerik atau account_identity valid. Validasi setiap item sebelum mengirim.",
+    "server_error": "Server PR.SOCIAL mengalami gangguan sementara. Coba lagi dengan jeda 30–60 detik.",
+
 }
 
 
@@ -619,12 +622,61 @@ def get_pr_token():
 
 
 def format_pr_error(data):
-    code = str(data.get("error", "unknown_error"))
+    code = str(data.get("error", "unknown_error")).strip().lower()
     base = PR_ERROR_MESSAGES.get(code, f"PR.SOCIAL error: {code}")
     retry = data.get("retry_after")
-    if retry:
-        return f"{base} (tunggu {retry} detik)"
+    if retry is not None:
+        try:
+            retry_seconds = max(0, int(retry))
+        except (TypeError, ValueError):
+            retry_seconds = 0
+        if retry_seconds:
+            return f"{base} (coba lagi setelah {retry_seconds} detik)"
     return base
+
+
+def normalize_instagram_username(value):
+    """Return a canonical Instagram username or None for an invalid identity."""
+    username = str(value or "").strip()
+    if username.startswith("@"):
+        username = username[1:]
+    username = username.lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._]{0,29}", username):
+        return None
+    return username
+
+
+def instagram_confirmation_block_reason(item, action):
+    """Apply PR.SOCIAL's documented confirmation state machine before taking work."""
+    if not isinstance(item, dict):
+        return "status konfirmasi tidak tersedia; akun ditahan demi keamanan"
+    state = str(item.get("state", "")).strip().lower()
+    action = str(action or "").strip().lower()
+    try:
+        retry_after = max(0, int(item.get("retry_after") or 0))
+    except (TypeError, ValueError):
+        retry_after = 0
+
+    if state == "confirmed":
+        return None
+    if state == "none":
+        return None if action == "like" else "belum terkonfirmasi; hanya tugas Like pertama yang diizinkan"
+    if state == "failed":
+        if action != "like":
+            return "konfirmasi Like sebelumnya gagal; Follow belum diizinkan"
+        wait = retry_after or 60
+        return f"Like ujian sebelumnya belum terlihat; coba Like pertama lagi setelah {wait} detik"
+    if state == "waiting":
+        until = item.get("until")
+        post_url = item.get("post_url")
+        detail = f" Like post konfirmasi PR.SOCIAL: {post_url}." if post_url else ""
+        if until:
+            detail += f" Batas waktu: {until}."
+        return "PR.SOCIAL sedang menunggu Like pada post konfirmasi; jangan ambil order lain." + detail
+    if state == "checking":
+        wait = retry_after or 60
+        return f"Like pertama sedang diperiksa; coba lagi setelah {wait} detik"
+    return "status konfirmasi tidak dikenal; akun ditahan dan tidak mengambil tugas"
 
 
 def pr_api_request(method, path, token, params=None, json_body=None, timeout=30):
@@ -2415,7 +2467,13 @@ def task_take():
     if not current_user():
         return redirect(url_for("login"))
 
-    target_account = request.form.get("account_identity", "").strip().lstrip("@")
+    target_account = request.form.get("account_identity", "").strip()
+    if target_account.upper() != "ALL":
+        normalized_target = normalize_instagram_username(target_account)
+        if not normalized_target:
+            flash("Username Instagram tidak valid. Masukkan username saja tanpa URL atau spasi.")
+            return redirect(url_for("tasks"))
+        target_account = normalized_target
     service_id = request.form.get("service_id", "").strip()
     if not target_account or not service_id.isdigit():
         flash("Pilih akun Instagram dan layanan yang valid.")
@@ -2444,17 +2502,29 @@ def task_take():
             return redirect(url_for("tasks"))
 
         local_accounts = get_instagram_accounts()
-        confirm_data = pr_get_instagram_confirm(token, usernames=[target_account])
-        confirm_rows = (confirm_data.get("accounts") or confirm_data.get("confirm") or []) if isinstance(confirm_data, dict) else []
-        confirm_item = next((x for x in confirm_rows if isinstance(x, dict) and str(x.get("username", "")).lower() == target_account.lower()), {})
-        if confirm_item.get("state") == "confirmed":
-            flash(f"@{target_account} sudah terkonfirmasi. Gunakan menu Follow Otomatis.")
-            return redirect(url_for("follow_automatic"))
         local_names = [
             item["instagram_username"]
             for item in local_accounts
             if item.get("instagram_username")
         ]
+        confirm_data = pr_get_instagram_confirm(token, usernames=local_names if target_account == "ALL" else [target_account])
+        if not isinstance(confirm_data, dict) or confirm_data.get("error"):
+            flash("Gagal membaca status konfirmasi PR.SOCIAL. Tidak ada tugas yang diambil; coba lagi setelah API normal.")
+            return redirect(url_for("tasks"))
+        confirm_rows = confirm_data.get("accounts") or []
+        if not isinstance(confirm_rows, list):
+            flash("Format status konfirmasi PR.SOCIAL tidak valid. Tidak ada tugas yang diambil.")
+            return redirect(url_for("tasks"))
+        confirm_map = {
+            str(x.get("username", "")).strip().lower(): x
+            for x in confirm_rows if isinstance(x, dict) and x.get("username")
+        }
+        if target_account != "ALL":
+            confirm_item = confirm_map.get(target_account.lower())
+            reason = instagram_confirmation_block_reason(confirm_item, service_action)
+            if reason:
+                flash(f"@{target_account}: {reason}.")
+                return redirect(url_for("follow_automatic") if confirm_item and confirm_item.get("state") == "confirmed" else url_for("tasks"))
         account_map, limit_map, not_linked = get_pr_account_health(token, local_names)
         cooldowns = get_account_cooldowns()
         if target_account != "ALL":
@@ -2483,6 +2553,11 @@ def task_take():
                 )
                 if block_reason:
                     skipped_health.append(f"@{uname}: {block_reason}")
+                    continue
+                confirm_item = confirm_map.get(uname.lower())
+                confirm_reason = instagram_confirmation_block_reason(confirm_item, service_action)
+                if confirm_reason:
+                    skipped_health.append(f"@{uname}: {confirm_reason}")
                     continue
                 free_names.append(uname)
             if not free_names:
@@ -2812,12 +2887,26 @@ def task_auto_execute():
 
     body = request.get_json(silent=True) or {}
     service_id = str(body.get("service_id", "")).strip()
-    target_account = str(body.get("account_identity", "ALL")).strip().lstrip("@")
+    target_account = str(body.get("account_identity", "ALL")).strip()
+    target_account = target_account.lstrip("@")
 
     try:
         token = get_pr_token()
         if not token:
-            return jsonify({"message": "Token PR.SOCIAL belum dihubungkan."})
+            return jsonify({"message": "Token PR.SOCIAL belum dihubungkan."}), 400
+        if not service_id.isdigit():
+            return jsonify({"message": "Pilih layanan PR.SOCIAL yang valid."}), 400
+
+        services = get_services(token)
+        selected_service = next(
+            (item for item in services if str(item.get("service_id", "")) == service_id),
+            None,
+        )
+        if not selected_service or str(selected_service.get("platform", "")).lower() != "instagram":
+            return jsonify({"message": "Layanan Instagram tidak ditemukan atau tidak aktif."}), 400
+        service_action = str(selected_service.get("action", "")).strip().lower()
+        if service_action not in {"like", "follow"}:
+            return jsonify({"message": "Bot hanya menjalankan layanan Like/Follow yang didukung."}), 400
 
         resp = db_request(
             "GET",
@@ -2828,21 +2917,67 @@ def task_auto_execute():
                 "limit": "10",
             },
         )
-        accounts = resp.json() if resp.ok else []
-        if target_account != "ALL":
+        if not resp.ok:
+            return jsonify({"message": "Gagal membaca akun Instagram tersimpan."}), 400
+        accounts = resp.json() or []
+        if target_account.upper() != "ALL":
+            target_normalized = normalize_instagram_username(target_account)
+            if not target_normalized:
+                return jsonify({"message": "Username Instagram tidak valid."}), 400
             accounts = [
                 a for a in accounts
-                if a.get("instagram_username", "").lower() == target_account.lower()
+                if normalize_instagram_username(a.get("instagram_username")) == target_normalized
             ]
 
+        valid_names = [
+            normalize_instagram_username(a.get("instagram_username"))
+            for a in accounts
+        ]
+        valid_names = [name for name in valid_names if name]
+        if not valid_names:
+            return jsonify({"message": "Tidak ada akun dengan username Instagram valid."})
+
+        # Fail closed: do not execute any Instagram action if confirmation state cannot be read.
+        confirm_data = pr_get_instagram_confirm(token, usernames=valid_names)
+        if not isinstance(confirm_data, dict) or confirm_data.get("error"):
+            return jsonify({"message": "Gagal membaca status konfirmasi PR.SOCIAL. Bot dihentikan agar akun yang belum terkonfirmasi tidak menjalankan tugas."}), 503
+        confirm_rows = confirm_data.get("accounts") or []
+        if not isinstance(confirm_rows, list):
+            return jsonify({"message": "Format status konfirmasi PR.SOCIAL tidak valid. Bot dihentikan."}), 503
+        confirm_map = {
+            str(item.get("username", "")).strip().lower(): item
+            for item in confirm_rows
+            if isinstance(item, dict) and item.get("username")
+        }
+        cooldowns = get_account_cooldowns()
+        skipped = []
+
         for acc in accounts:
-            uname = acc.get("instagram_username")
+            raw_name = acc.get("instagram_username")
+            uname = normalize_instagram_username(raw_name)
+            if not uname:
+                skipped.append(f"identitas @{raw_name or '?'} tidak valid")
+                continue
+
+            confirm_item = confirm_map.get(uname)
+            confirm_reason = instagram_confirmation_block_reason(confirm_item, service_action)
+            if confirm_reason:
+                skipped.append(f"@{uname}: {confirm_reason}")
+                continue
+
+            if uname in cooldowns:
+                remaining = max(1, int((cooldowns[uname] - time.time() + 59) // 60))
+                skipped.append(f"@{uname}: cooldown {remaining} menit")
+                continue
+
             enc_sid = acc.get("sessionid_encrypted")
             if not enc_sid:
+                skipped.append(f"@{uname}: sessionid belum tersedia")
                 continue
             try:
                 sid = decrypt_token(enc_sid)
             except Exception:
+                skipped.append(f"@{uname}: sessionid tidak dapat dibaca")
                 continue
 
             order_data = pr_api_request(
@@ -2852,6 +2987,17 @@ def task_auto_execute():
                 params={"service_id": service_id, "account_identity": uname},
             )
             if order_data.get("error"):
+                error_code = str(order_data.get("error", "")).strip().lower()
+                cooldown_seconds = apply_automatic_account_cooldown(uname, order_data)
+                if cooldown_seconds is not None:
+                    skipped.append(f"@{uname}: cooldown {max(1, (cooldown_seconds + 59) // 60)} menit")
+                elif error_code == "account_not_confirmed":
+                    skipped.append(f"@{uname}: belum terkonfirmasi; hanya Like pertama yang diizinkan")
+                elif error_code == "flood":
+                    skipped.append(f"PR.SOCIAL flood; tunggu {order_data.get('retry_after', 60)} detik")
+                    break
+                else:
+                    skipped.append(f"@{uname}: {format_pr_error(order_data)}")
                 continue
 
             task = order_data.get("response") or order_data.get("order") or order_data
@@ -2859,6 +3005,7 @@ def task_auto_execute():
             target_url = task.get("url") or task.get("link") or ""
             srv_name = task.get("service_name") or ""
             if not order_id or not target_url:
+                skipped.append(f"@{uname}: respons tugas tidak lengkap")
                 continue
 
             ig_status, ig_msg = execute_instagram_session(sid, target_url, srv_name)
@@ -2870,9 +3017,12 @@ def task_auto_execute():
                     params={"order_id": order_id, "account_identity": uname},
                 )
                 if chk.get("error"):
-                    err_m = format_pr_error(chk)
-                    append_task_log(order_id, uname, "gagal check", err_m)
-                    return jsonify({"message": f"Order #{order_id} (@{uname}): {err_m}", "reload": True})
+                    error_code = str(chk.get("error", "")).strip().lower()
+                    if error_code == "order_not_taken":
+                        append_task_log(order_id, uname, "kedaluwarsa", format_pr_error(chk))
+                    else:
+                        append_task_log(order_id, uname, "gagal check", format_pr_error(chk))
+                    return jsonify({"message": f"Order #{order_id} (@{uname}): {format_pr_error(chk)}", "reload": True})
                 reward = chk.get("reward")
                 ok_m = "Terverifikasi (/check)" + (f" · +${reward}" if reward is not None else "")
                 append_task_log(order_id, uname, "selesai", ok_m)
@@ -2886,9 +3036,10 @@ def task_auto_execute():
             append_task_log(order_id, uname, "error ig", ig_msg)
             return jsonify({"message": f"Order #{order_id} (@{uname}): {ig_msg}", "reload": True})
 
-        return jsonify({"message": "Menunggu antrean tugas baru atau pastikan sessionid sudah diisi."})
+        message = "Tidak ada tugas yang dijalankan. " + ("; ".join(skipped[:4]) if skipped else "Menunggu antrean tugas.")
+        return jsonify({"message": message})
     except Exception as e:
-        return jsonify({"message": f"Error: {str(e)}"})
+        return jsonify({"message": f"Error: {str(e)}"}), 500
 
 
 # ==================================================
