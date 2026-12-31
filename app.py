@@ -1276,6 +1276,7 @@ def dashboard():
             "task_logs",
             params={
                 "select": "*",
+                "user_id": f"eq.{current_user()['id']}",
                 "order": "created_at.desc",
                 "limit": "5000",
             },
@@ -1306,7 +1307,7 @@ def dashboard():
     for lg in latest_by_order_account.values():
         status = str(lg.get("status", "")).strip().upper().replace("-", " ").replace("_", " ")
         msg = str(lg.get("message", ""))
-        m_rew = re.search(r"\\$([0-9]+(?:\\.[0-9]+)?)", msg)
+        m_rew = re.search(r"\$([0-9]+(?:\.[0-9]+)?)", msg)
         reward = float(m_rew.group(1)) if m_rew else 0.0
         if status in completed_statuses:
             success_count += 1
