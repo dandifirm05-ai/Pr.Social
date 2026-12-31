@@ -2000,6 +2000,24 @@ TASKS_PAGE = """
     </div>
   </div>
 
+  <div class="grid grid-cols-3 gap-2">
+    <div class="card-panel rounded-xl p-3">
+      <div class="text-[10px] text-slate-400">Total akun</div>
+      <div class="text-xl font-extrabold text-white">{{ total_ig_accounts }}</div>
+    </div>
+    <div class="card-panel rounded-xl p-3">
+      <div class="text-[10px] text-slate-400">Terkonfirmasi</div>
+      <div class="text-xl font-extrabold text-emerald-400">{{ confirmed_ig_accounts if confirm_status_available else '—' }}</div>
+    </div>
+    <div class="card-panel rounded-xl p-3">
+      <div class="text-[10px] text-slate-400">Belum terkonfirmasi</div>
+      <div class="text-xl font-extrabold text-amber-300">{{ unconfirmed_ig_accounts if confirm_status_available else '—' }}</div>
+    </div>
+  </div>
+  {% if not confirm_status_available and total_ig_accounts %}
+    <p class="text-[11px] text-amber-300">Status konfirmasi belum berhasil dibaca dari Worker API. Angka tidak ditebak dan pengambilan tugas ditahan.</p>
+  {% endif %}
+
   {% if active_orders %}
   <div class="card-panel rounded-2xl p-5 space-y-3">
     <h2 class="text-sm font-bold text-white">Tugas Aktif ({{ active_orders|length }} Akun)</h2>
@@ -2303,9 +2321,15 @@ TASKS_PAGE = """
   </div>
 
   <div class="card-panel rounded-2xl p-5 space-y-3">
-    <div class="flex items-center justify-between">
-      <h2 class="text-sm font-bold text-white">Log Sesi Ini (Respons Asli API)</h2>
-      <span class="text-[11px] font-semibold text-slate-400">{{ task_log|length }} catatan</span>
+    <div class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="text-sm font-bold text-white">Log Sesi Ini (Respons Asli API)</h2>
+        <p class="text-[10px] text-slate-400 mt-1">Log menghitung kejadian/order, bukan jumlah akun belum terkonfirmasi.</p>
+      </div>
+      <div class="text-right shrink-0">
+        <div class="text-[11px] font-semibold text-slate-200">{{ task_log|length }} catatan</div>
+        <div class="text-[10px] text-slate-400">{{ task_log|map(attribute='account')|unique|list|length }} akun unik</div>
+      </div>
     </div>
     {% if task_log %}
       <div class="space-y-2">
@@ -2436,17 +2460,36 @@ def tasks():
         flash("Gagal memuat daftar layanan dari PR.SOCIAL.")
 
     confirm_map = {}
+    confirm_status_available = False
     try:
         names = [a["instagram_username"] for a in accounts if a.get("instagram_username")]
         if names:
             cdata = pr_get_instagram_confirm(token, usernames=names)
-            items = (cdata.get("accounts") or cdata.get("confirm") or []) if isinstance(cdata, dict) else []
-            if isinstance(items, list):
-                confirm_map = {str(it.get("username", "")).lower(): it for it in items if isinstance(it, dict) and it.get("username")}
+            if isinstance(cdata, dict) and not cdata.get("error"):
+                items = cdata.get("accounts") or cdata.get("confirm") or []
+                if isinstance(items, list):
+                    confirm_map = {
+                        str(it.get("username", "")).strip().lower(): it
+                        for it in items if isinstance(it, dict) and it.get("username")
+                    }
+                    confirm_status_available = True
     except (requests.RequestException, ValueError, RuntimeError):
-        flash("Status konfirmasi Worker API gagal dimuat; pengambilan tugas manual dinonaktifkan sementara.")
         confirm_map = {}
-    accounts = [a for a in accounts if confirm_map.get(a.get("instagram_username", "").lower(), {}).get("state") != "confirmed"]
+    if not confirm_status_available and accounts:
+        flash("Status konfirmasi Worker API gagal dimuat; angka konfirmasi ditandai belum tersedia dan pengambilan tugas ditahan.")
+
+    total_ig_accounts = len([a for a in accounts if a.get("instagram_username")])
+    confirmed_ig_accounts = sum(
+        1 for a in accounts
+        if a.get("instagram_username")
+        and confirm_map.get(a["instagram_username"].strip().lower(), {}).get("state") == "confirmed"
+    ) if confirm_status_available else 0
+    unconfirmed_ig_accounts = max(0, total_ig_accounts - confirmed_ig_accounts) if confirm_status_available else 0
+    accounts = [
+        a for a in accounts
+        if not confirm_status_available
+        or confirm_map.get(a.get("instagram_username", "").strip().lower(), {}).get("state") != "confirmed"
+    ]
     orders_map = get_active_orders_map()
     cooldowns = get_account_cooldowns()
     return page(
@@ -2458,6 +2501,10 @@ def tasks():
         busy_accounts=set(orders_map.keys()),
         account_cooldowns=cooldowns,
         confirm_map=confirm_map,
+        confirm_status_available=confirm_status_available,
+        total_ig_accounts=total_ig_accounts,
+        confirmed_ig_accounts=confirmed_ig_accounts,
+        unconfirmed_ig_accounts=unconfirmed_ig_accounts,
         task_log=session.get("task_log", []),
     )
 
