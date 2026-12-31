@@ -833,7 +833,7 @@ DASHBOARD_PAGE = """
     {% endif %}
   </div>
 
-  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+  <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
     <a href="{{ url_for('instagram') }}" class="kpi-blue rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
       <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0">
         <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg ig-badge flex items-center justify-center text-white shadow">
@@ -858,25 +858,28 @@ DASHBOARD_PAGE = """
       </div>
     </a>
 
-    <a href="{{ url_for('services') }}" class="kpi-purple rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
-      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white">
-        <i data-lucide="clock" class="w-5 h-5 sm:w-6 sm:h-6"></i>
-      </div>
+    <a href="{{ url_for('tasks') }}" class="kpi-purple rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
+      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white"><i data-lucide="clock" class="w-5 h-5 sm:w-6 sm:h-6"></i></div>
       <div class="min-w-0">
         <div class="text-[11px] sm:text-xs font-medium text-violet-100 truncate">Tugas Pending</div>
-        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">—</div>
-        <div class="text-[10px] sm:text-[11px] text-violet-100/80">Belum tercatat</div>
+        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">{{ checking_count }}</div>
+        <div class="text-[10px] sm:text-[11px] text-violet-100/80">Antrean check / checking</div>
       </div>
     </a>
-
-    <a href="{{ url_for('services') }}" class="kpi-gold rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
-      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white">
-        <i data-lucide="star" class="w-5 h-5 sm:w-6 sm:h-6 fill-white"></i>
-      </div>
+    <a href="{{ url_for('tasks') }}" class="kpi-gold rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
+      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white"><i data-lucide="badge-check" class="w-5 h-5 sm:w-6 sm:h-6"></i></div>
       <div class="min-w-0">
-        <div class="text-[11px] sm:text-xs font-medium text-amber-50 truncate">Total Reward</div>
-        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">${{ total_reward }}</div>
-        <div class="text-[10px] sm:text-[11px] text-amber-50/90">Data asli API</div>
+        <div class="text-[11px] sm:text-xs font-medium text-amber-50 truncate">Reward Selesai</div>
+        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">$ {{ total_reward }}</div>
+        <div class="text-[10px] sm:text-[11px] text-amber-50/90">{{ success_count }} tugas selesai · USD</div>
+      </div>
+    </a>
+    <a href="{{ url_for('tasks') }}" class="kpi-purple rounded-2xl p-3.5 sm:p-4 text-left flex items-center gap-3 hover:brightness-105 transition-all">
+      <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/20 flex items-center justify-center shrink-0 text-white"><i data-lucide="hourglass" class="w-5 h-5 sm:w-6 sm:h-6"></i></div>
+      <div class="min-w-0">
+        <div class="text-[11px] sm:text-xs font-medium text-violet-100 truncate">Reward On Check</div>
+        <div class="text-xl sm:text-2xl font-extrabold text-white leading-tight">$ {{ reward_on_check }}</div>
+        <div class="text-[10px] sm:text-[11px] text-violet-100/80">{{ checking_count }} tugas diperiksa · USD</div>
       </div>
     </a>
   </div>
@@ -1022,7 +1025,14 @@ def dashboard():
 
     recent_logs = []
     success_count = 0
+    checking_count = 0
     total_reward = 0.0
+    reward_on_check = 0.0
+    completed_statuses = {"SUCCESS", "SELESAI", "COMPLETED", "DONE"}
+    checking_statuses = {
+        "REPORTED", "PENDING", "CHECKING", "ON CHECK", "ON_CHECK",
+        "PROCESSING", "IN REVIEW", "WAITING", "QUEUED",
+    }
     try:
         log_resp = db_request(
             "GET",
@@ -1030,19 +1040,23 @@ def dashboard():
             params={
                 "select": "*",
                 "order": "created_at.desc",
-                "limit": "50",
+                "limit": "1000",
             },
         )
         if log_resp.ok and isinstance(log_resp.json(), list):
             all_logs = log_resp.json()
             recent_logs = all_logs[:15]
             for lg in all_logs:
-                if str(lg.get("status", "")).upper() == "SUCCESS":
+                status = str(lg.get("status", "")).strip().upper().replace("-", " ")
+                msg = str(lg.get("message", ""))
+                m_rew = re.search(r"\\$([0-9]+(?:\\.[0-9]+)?)", msg)
+                reward = float(m_rew.group(1)) if m_rew else 0.0
+                if status in completed_statuses:
                     success_count += 1
-                    msg = str(lg.get("message", ""))
-                    m_rew = re.search(r"\$([0-9.]+)", msg)
-                    if m_rew:
-                        total_reward += float(m_rew.group(1))
+                    total_reward += reward
+                elif status in checking_statuses:
+                    checking_count += 1
+                    reward_on_check += reward
     except (requests.RequestException, ValueError, RuntimeError):
         recent_logs = []
 
@@ -1058,7 +1072,9 @@ def dashboard():
         accounts=accounts,
         recent_logs=recent_logs,
         success_count=success_count,
+        checking_count=checking_count,
         total_reward=f"{total_reward:.5f}",
+        reward_on_check=f"{reward_on_check:.5f}",
     )
 
 
