@@ -577,20 +577,23 @@ PR_ERROR_MESSAGES = {
     "flood": "Permintaan terlalu cepat atau sedang masa tunggu.",
     "empty": "Belum ada tugas tersedia untuk akun dan layanan ini.",
     "service_id_invalid": "ID layanan tidak valid atau sudah tidak aktif.",
-    "account_identity_invalid": "Format username Instagram tidak valid.",
+    "account_identity_invalid": "Username Instagram tidak valid. Gunakan username saja (tanpa URL), 1–30 karakter: huruf, angka, titik, atau underscore.",
     "account_not_linked": "Akun belum terhubung ke API key PR.SOCIAL. Sinkronkan dulu di menu Akun Instagram.",
-    "account_check_pending": "Akun masih dalam antrean pengecekan kualitas PR.SOCIAL.",
-    "account_check_failed": "Akun gagal lolos pengecekan kualitas PR.SOCIAL.",
-    "order_not_taken": "Tugas sudah kedaluwarsa (lewat 10 menit) atau sudah dilaporkan.",
-    "completion_not_registered": "Tugas sudah ditutup/selesai sebelum laporan diterima.",
+    "account_check_pending": "Akun masih dalam antrean pengecekan kualitas PR.SOCIAL. Jangan minta tugas sampai pemeriksaan selesai.",
+    "account_check_failed": "Akun gagal lolos pemeriksaan kualitas PR.SOCIAL dan tidak boleh mengambil tugas.",
+    "order_not_taken": "Assignment sudah tidak dimiliki akun ini (kedaluwarsa 10 menit, sudah dilaporkan/dilepas, atau diambil dengan key lain). Hapus tugas lokal dan jangan kirim ulang laporannya.",
+    "completion_not_registered": "Tugas sudah ditutup/selesai sebelum laporan diterima. Sinkronkan status lalu ambil tugas baru.",
     "platform_invalid": "Platform tidak dikenal atau tidak aktif.",
-    "platform_not_allowed": "API key kamu belum dibuka untuk platform ini.",
-    "account_limit": "Akun Instagram mencapai batas jeda/jam/harian.",
-    "account_paused": "Akun Instagram sedang diistirahatkan sementara oleh PR.SOCIAL.",
-    "service_not_for_software": "Layanan ini tidak mendukung verifikasi otomatis (misalnya komentar/share).",
-    "account_not_confirmed": "Akun Instagram belum terkonfirmasi. Kerjakan 1 tugas Like pertama terlebih dahulu.",
-    "confirm_unavailable": "Saat ini tidak ada post konfirmasi yang tersedia. Coba ambil tugas Like biasa.",
-    "server_error": "Server PR.SOCIAL mengalami gangguan sementara. Coba lagi sebentar.",
+    "platform_not_allowed": "API key belum diizinkan untuk platform ini. Hentikan percobaan sampai PR.SOCIAL membuka aksesnya.",
+    "account_limit": "Akun Instagram mencapai batas pace/jam/harian. Masukkan akun ke cooldown sesuai retry_after.",
+    "account_paused": "Akun Instagram sedang diistirahatkan PR.SOCIAL. Masukkan akun ke cooldown sesuai retry_after.",
+    "service_not_for_software": "Layanan ini tidak mendukung pengerjaan oleh software.",
+    "account_not_confirmed": "Akun belum terkonfirmasi. Untuk status none/failed, hanya ambil tugas Like pertama; jangan ambil Follow. Jika waiting/checking, tunggu retry_after atau selesaikan post konfirmasi.",
+    "confirm_unavailable": "Tidak ada post konfirmasi yang tersedia. Coba lagi nanti atau ambil tugas Like pertama jika tersedia.",
+    "reports_required": "Bot mengirim /report tanpa item laporan. Jangan panggil /report jika daftar reports kosong.",
+    "invalid_item": "Salah satu item /report tidak memiliki order_id numerik atau account_identity valid. Validasi setiap item sebelum mengirim.",
+    "server_error": "Server PR.SOCIAL mengalami gangguan sementara. Coba lagi dengan jeda 30–60 detik.",
+
 }
 
 
@@ -619,12 +622,28 @@ def get_pr_token():
 
 
 def format_pr_error(data):
-    code = str(data.get("error", "unknown_error"))
+    code = str(data.get("error", "unknown_error")).strip().lower()
     base = PR_ERROR_MESSAGES.get(code, f"PR.SOCIAL error: {code}")
     retry = data.get("retry_after")
-    if retry:
-        return f"{base} (tunggu {retry} detik)"
+    if retry is not None:
+        try:
+            retry_seconds = max(0, int(retry))
+        except (TypeError, ValueError):
+            retry_seconds = 0
+        if retry_seconds:
+            return f"{base} (coba lagi setelah {retry_seconds} detik)"
     return base
+
+
+def normalize_instagram_username(value):
+    """Return a canonical Instagram username or None for an invalid identity."""
+    username = str(value or "").strip()
+    if username.startswith("@"):
+        username = username[1:]
+    username = username.lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._]{0,29}", username):
+        return None
+    return username
 
 
 def pr_api_request(method, path, token, params=None, json_body=None, timeout=30):
