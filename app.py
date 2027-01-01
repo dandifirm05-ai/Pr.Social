@@ -299,6 +299,115 @@ BASE = """<!DOCTYPE html>
       .kpi-blue:hover, .kpi-green:hover, .kpi-purple:hover, .kpi-gold:hover { transform: none; }
     }
 
+
+    /* PR.SOCIAL palette refresh: color-only overrides; preserve layout and behavior. */
+    :root {
+      --pr-blue: #5D81BF;
+      --pr-sage: #DCE7AD;
+      --pr-orange: #EC643A;
+      --pr-charcoal: #242F35;
+      --pr-ivory: #FCFBEC;
+    }
+    html, body, .app-bg {
+      background-color: var(--pr-charcoal) !important;
+      color: var(--pr-ivory) !important;
+      background-image: none !important;
+    }
+    .app-bg {
+      background:
+        radial-gradient(ellipse 80% 50% at 80% -10%, rgba(93,129,191,.18), transparent 60%),
+        radial-gradient(ellipse 60% 45% at 15% 15%, rgba(220,231,173,.10), transparent 55%),
+        var(--pr-charcoal) !important;
+    }
+    .card-panel {
+      background: var(--pr-ivory) !important;
+      color: var(--pr-charcoal) !important;
+      border-color: var(--pr-sage) !important;
+      box-shadow: 0 18px 48px -24px rgba(36,47,53,.42), inset 0 1px 0 rgba(252,251,236,.45) !important;
+    }
+    .card-panel:hover { border-color: var(--pr-blue) !important; }
+    .sidebar-panel {
+      background: var(--pr-charcoal) !important;
+      border-color: var(--pr-blue) !important;
+    }
+    .kpi-blue {
+      background: var(--pr-blue) !important;
+      color: var(--pr-ivory) !important;
+      box-shadow: 0 10px 26px -10px rgba(93,129,191,.55) !important;
+    }
+    .kpi-green {
+      background: var(--pr-sage) !important;
+      color: var(--pr-charcoal) !important;
+      box-shadow: 0 10px 26px -10px rgba(220,231,173,.42) !important;
+    }
+    .kpi-purple {
+      background: var(--pr-orange) !important;
+      color: var(--pr-charcoal) !important;
+      box-shadow: 0 10px 26px -10px rgba(236,100,58,.42) !important;
+    }
+    .kpi-gold {
+      background: var(--pr-ivory) !important;
+      color: var(--pr-charcoal) !important;
+      border-color: var(--pr-sage) !important;
+      box-shadow: 0 10px 26px -10px rgba(220,231,173,.30) !important;
+    }
+    .btn-primary, .nav-active {
+      background: var(--pr-blue) !important;
+      background-image: none !important;
+      color: var(--pr-ivory) !important;
+      box-shadow: 0 8px 22px -8px rgba(93,129,191,.55) !important;
+    }
+    .promo-card {
+      background: var(--pr-sage) !important;
+      color: var(--pr-charcoal) !important;
+      border-color: var(--pr-blue) !important;
+    }
+    .ig-badge, .ig-login-btn {
+      background: var(--pr-orange) !important;
+      background-image: none !important;
+      box-shadow: 0 8px 22px -8px rgba(236,100,58,.42) !important;
+    }
+    .money-art { filter: drop-shadow(0 8px 18px rgba(236,100,58,.22)) !important; }
+    header, footer, nav.lg\\:hidden { border-color: var(--pr-blue) !important; }
+    [class*="bg-midnight-"], [class*="bg-black"], [class*="bg-slate-"], [class*="bg-gray-"], [class*="bg-zinc-"] {
+      background-color: var(--pr-charcoal) !important;
+      background-image: none !important;
+    }
+    [class*="bg-violet-"], [class*="bg-indigo-"], [class*="bg-blue-"] {
+      background-color: var(--pr-blue) !important;
+      background-image: none !important;
+    }
+    [class*="text-violet-"], [class*="text-indigo-"], [class*="text-blue-"] { color: var(--pr-blue) !important; }
+    [class*="border-violet-"], [class*="border-indigo-"], [class*="border-blue-"] { border-color: var(--pr-blue) !important; }
+    [class*="bg-emerald-"], [class*="bg-green-"], [class*="bg-lime-"] {
+      background-color: var(--pr-sage) !important;
+      background-image: none !important;
+    }
+    [class*="text-emerald-"], [class*="text-green-"], [class*="text-lime-"] { color: var(--pr-sage) !important; }
+    [class*="border-emerald-"], [class*="border-green-"], [class*="border-lime-"] { border-color: var(--pr-sage) !important; }
+    [class*="bg-rose-"], [class*="bg-red-"], [class*="bg-amber-"], [class*="bg-yellow-"] {
+      background-color: var(--pr-orange) !important;
+      background-image: none !important;
+    }
+    [class*="text-rose-"], [class*="text-red-"], [class*="text-amber-"], [class*="text-yellow-"] { color: var(--pr-orange) !important; }
+    [class*="border-rose-"], [class*="border-red-"], [class*="border-amber-"], [class*="border-yellow-"] { border-color: var(--pr-orange) !important; }
+    [class*="text-slate-"], [class*="text-gray-"], [class*="text-zinc-"], .text-white { color: var(--pr-ivory) !important; }
+    [class*="bg-white"], [class*="border-white"] { background-color: var(--pr-ivory) !important; border-color: var(--pr-sage) !important; }
+    [class*="text-black"] { color: var(--pr-charcoal) !important; }
+    .card-panel [class*="text-slate-"], .card-panel [class*="text-gray-"], .card-panel [class*="text-zinc-"],
+    .card-panel .text-white, .kpi-green [class*="text-"], .kpi-purple [class*="text-"], .kpi-gold [class*="text-"],
+    .promo-card [class*="text-"] { color: var(--pr-charcoal) !important; }
+    .card-panel [class*="text-violet-"], .card-panel [class*="text-indigo-"], .card-panel [class*="text-blue-"] { color: var(--pr-blue) !important; }
+    .card-panel [class*="text-emerald-"], .card-panel [class*="text-green-"], .card-panel [class*="text-lime-"] { color: var(--pr-charcoal) !important; }
+    .card-panel [class*="text-rose-"], .card-panel [class*="text-red-"], .card-panel [class*="text-amber-"], .card-panel [class*="text-yellow-"] { color: var(--pr-orange) !important; }
+    input, select, textarea {
+      background-color: var(--pr-ivory) !important;
+      color: var(--pr-charcoal) !important;
+      border-color: var(--pr-sage) !important;
+    }
+    input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline-color: var(--pr-blue) !important; }
+    ::-webkit-scrollbar-thumb { background: var(--pr-blue) !important; }
+
   </style>
 </head>
 <body class="app-bg min-h-screen text-slate-100">
