@@ -1,9 +1,12 @@
 import base64
+import copy
+import hashlib
 import hmac
 import logging
 import os
 import re
 import secrets
+import threading
 import time
 from datetime import timedelta
 from urllib.parse import urlencode, urlsplit
@@ -29,6 +32,31 @@ from markupsafe import Markup
 # ==================================================
 
 app = Flask(__name__)
+
+# Short-lived, process-local cache for read-only PR.SOCIAL page data.
+# Action routes deliberately bypass this cache so account checks remain fresh.
+_PR_READ_CACHE = {}
+_PR_READ_CACHE_LOCK = threading.Lock()
+_PR_READ_CACHE_MAX = 256
+
+
+def _pr_read_cache(token, namespace, parts=(), ttl=15, loader=None):
+    token_key = hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+    key = (namespace, token_key, tuple(parts))
+    now = time.monotonic()
+    with _PR_READ_CACHE_LOCK:
+        entry = _PR_READ_CACHE.get(key)
+        if entry and entry[0] > now:
+            return copy.deepcopy(entry[1])
+        expired = [cache_key for cache_key, value in _PR_READ_CACHE.items() if value[0] <= now]
+        for cache_key in expired:
+            _PR_READ_CACHE.pop(cache_key, None)
+    value = loader()
+    with _PR_READ_CACHE_LOCK:
+        if len(_PR_READ_CACHE) >= _PR_READ_CACHE_MAX:
+            _PR_READ_CACHE.pop(next(iter(_PR_READ_CACHE)))
+        _PR_READ_CACHE[key] = (now + ttl, copy.deepcopy(value))
+    return value
 
 REQUIRED_ENV = [
     "FLASK_SECRET_KEY",
@@ -819,7 +847,9 @@ def pr_api_request(method, path, token, params=None, json_body=None, timeout=30)
         raise ValueError(f"Respons bukan JSON (HTTP {resp.status_code}): {snippet}")
 
 
-def get_services(token):
+def get_services(token, use_cache=False):
+    if use_cache:
+        return _pr_read_cache(token, "services", ttl=15, loader=lambda: get_services(token))
     data = pr_api_request("GET", "/services", token)
     if isinstance(data, dict) and data.get("error"):
         raise ValueError(format_pr_error(data))
@@ -830,7 +860,7 @@ def get_services(token):
     raise ValueError("Format daftar layanan tidak sesuai.")
 
 
-def get_pr_account_health(token, usernames):
+def get_pr_account_health(token, usernames, use_cache=False):
     """Fetch authoritative Worker API account verdicts and current action limits."""
     names = sorted({
         str(name).strip().lstrip("@").lower()
@@ -839,6 +869,11 @@ def get_pr_account_health(token, usernames):
     })
     if not names:
         return {}, {}, set()
+    if use_cache:
+        return _pr_read_cache(
+            token, "account_health", tuple(names), ttl=10,
+            loader=lambda: get_pr_account_health(token, names),
+        )
 
     account_data = pr_api_request(
         "GET", "/accounts", token,
@@ -970,7 +1005,13 @@ def pr_add_instagram_account(token, username):
     )
 
 
-def pr_get_instagram_confirm(token, usernames=None, request_post=False):
+def pr_get_instagram_confirm(token, usernames=None, request_post=False, use_cache=False):
+    names = tuple(sorted(str(name).strip().lstrip("@").lower() for name in (usernames or []) if str(name).strip()))
+    if use_cache and not request_post:
+        return _pr_read_cache(
+            token, "instagram_confirm", names, ttl=10,
+            loader=lambda: pr_get_instagram_confirm(token, usernames=list(names)),
+        )
     params = {}
     if usernames:
         params["usernames"] = ",".join(usernames)
@@ -1839,14 +1880,14 @@ def instagram():
             pr_token = get_pr_token()
             if pr_token and accounts:
                 names = [a["instagram_username"] for a in accounts if a.get("instagram_username")]
-                cdata = pr_get_instagram_confirm(pr_token, usernames=names)
+                cdata = pr_get_instagram_confirm(pr_token, usernames=names, use_cache=True)
                 if isinstance(cdata, dict) and not cdata.get("error"):
                     items = cdata.get("accounts") or cdata.get("confirm") or []
                     if isinstance(items, list):
                         for it in items:
                             if isinstance(it, dict) and it.get("username"):
                                 confirm_map[it["username"].lower()] = it
-                pr_account_map, pr_limit_map, _ = get_pr_account_health(pr_token, names)
+                pr_account_map, pr_limit_map, _ = get_pr_account_health(pr_token, names, use_cache=True)
         except (requests.RequestException, ValueError, RuntimeError):
             flash("Status pemeriksaan atau limit Worker API PR.SOCIAL belum dapat dimuat.")
 
@@ -2358,7 +2399,12 @@ TASKS_PAGE = """
     }
 
     syncWorkerStatus();
-    pollTimer = setInterval(syncWorkerStatus, 5000);
+    pollTimer = setInterval(() => {
+      if (!document.hidden) syncWorkerStatus();
+    }, 15000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncWorkerStatus();
+    });
   </script>
 
   <div class="card-panel rounded-2xl p-5 space-y-3">
@@ -2572,7 +2618,7 @@ def tasks():
 
     ig_services = []
     try:
-        all_services = get_services(token)
+        all_services = get_services(token, use_cache=True)
         ig_services = [
             s for s in all_services
             if isinstance(s, dict)
@@ -2587,7 +2633,7 @@ def tasks():
     try:
         names = [a["instagram_username"] for a in accounts if a.get("instagram_username")]
         if names:
-            cdata = pr_get_instagram_confirm(token, usernames=names)
+            cdata = pr_get_instagram_confirm(token, usernames=names, use_cache=True)
             if isinstance(cdata, dict) and not cdata.get("error"):
                 items = cdata.get("accounts") or cdata.get("confirm") or []
                 if isinstance(items, list):
